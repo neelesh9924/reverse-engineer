@@ -500,7 +500,7 @@ window.studioSettings = (() => {
 
   // ---------- the checks ----------
   function refresh(checks) {
-    if (!boxes || !checks) return;
+    if (!boxes || !boxes.rea || !checks) return;   // not drawn yet (render is still reading the settings); render draws them
     drawSetup(checks);
     const now = JSON.stringify(checks);
     if (now === shown) return;

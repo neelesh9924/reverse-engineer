@@ -292,8 +292,11 @@ from.
 - `static/`: `index.html`, `app.js` (the shell), `settings.js`, `theme.js`, `app.css`, and
   `js/` modules for the shared helpers (`core.js`), Markdown (`markdown.js`), findings
   (`evidence.js`), schema forms (`forms.js`), the Tools page (`tools.js`), the subject panels
-  (`panels.js`) and the command palette (`palette.js`), with their styles in `css/`.
-- `dev/`: the demo server, the screenshot script, a small DevTools client, and the icon drawer.
+  (`panels.js`) and the command palette (`palette.js`), with their styles in `css/`. The look
+  itself (`brand.css`, `brand.js`, `fonts/`) is shared with the sibling studios, and `art/`
+  holds this studio's stickers; `docs/the-look.md` says how a page uses them.
+- `dev/`: the demo server, the screenshot script, a small DevTools client, and the shared
+  look's colour table with its contrast check (`brand_tokens.py`).
 - `tests/`: the test suite and its stand-ins.
 
 ## Tests
@@ -310,8 +313,11 @@ The tests never run Node, REA or Claude. `tests/fake_rea.py` is an MCP-over-stdi
 REA, `tests/fake_claude.py` drives the studio's `/mcp` as Claude would, and
 `tests/fake_cdp.py` stands in for a browser's DevTools; everything else is the real code.
 `tests/test_ui.py` loads the page in headless Chrome or Edge over the demo server and checks
-for script errors, the main views, the dialogs, accessible button names and headings. It is
-skipped when no browser is found or when `REVERSE_ENGINEER_SKIP_UI=1` (as in CI).
+for script errors, the main views, the dialogs, accessible button names and headings, and that
+every sticker keeps to its band at each width the layout changes at. It is skipped when no
+browser is found or when `REVERSE_ENGINEER_SKIP_UI=1` (as in CI). `tests/test_look.py` checks
+the look without a browser, so CI runs it: the shared stylesheet loads first, the colours read
+at WCAG AA in both themes, every sticker asked for is there, and no decorative motion runs on.
 
 To try the UI without REA or Claude, run `py -3 dev/demo_server.py` and open the link it
 prints. `py -3 dev/shots.py` regenerates the screenshots above from that demo; it replaces your

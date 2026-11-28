@@ -228,7 +228,8 @@
     return document.body;
   }
 
-  function openDialog({ title, body, actions, wide, onClose, className, hideTitle, describedBy, initialFocus } = {}) {
+  // art: the sticker of the one thing the dialog is about, beside its title.
+  function openDialog({ title, body, actions, wide, onClose, className, hideTitle, describedBy, initialFocus, art: artName } = {}) {
     const opener = document.activeElement;
     const n = ++dialogCount;
     const titleId = `dialog-title-${n}`;
@@ -238,7 +239,7 @@
     const foot = actions && actions.length ? h("div", { class: "modal-foot" }, actions) : null;
     const el = h("dialog", { class: `modal${wide ? " wide" : ""}${className ? " " + className : ""}`, "aria-labelledby": titleId, "aria-modal": "true",
       "aria-describedby": describedBy || null },
-      hideTitle ? heading : h("div", { class: "modal-head" }, heading, closeX), bodyBox, foot);
+      hideTitle ? heading : h("div", { class: "modal-head" }, artName ? art(artName, "modal-art") : null, heading, closeX), bodyBox, foot);
     if (hideTitle) closeX.remove();
     let closed = false;
     const handle = {
@@ -509,8 +510,14 @@
     return 3;
   }
 
+  // One of the studio's stickers (static/art, drawn by static/brand.js, which app.js brings in before the first drawing
+  // as RE.brand), or an empty place for one while brand.js is not in.
+  function art(name, className = "") {
+    return RE.brand ? RE.brand.art(name, className) : h("span", { class: `sticker ${className}`.trim() });
+  }
+
   Object.assign(RE, {
-    h, put, icon, addIcons, api, post, on, emit, announce, toast, copy, copyButton,
+    h, put, icon, art, addIcons, api, post, on, emit, announce, toast, copy, copyButton,
     dialog: { open: openDialog }, confirm: confirmDialog, store, fmt, state, current, catalog, toolInfo, newRunId,
     runTool, confirmRun, cancelTool, matchScore, setupItems, drawSetup, setupMissing, focusables, visible,
     // app.js replaces these two once it starts; until then they do the obvious thing.

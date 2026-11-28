@@ -1,18 +1,15 @@
 /* The subject page's panels (js/panels.js) and the Settings page (settings.js). Colours come
-   from the tokens in app.css, so both themes follow; nothing here sets a colour of its own.
+   from the shared look's tokens (brand.css) and app.css's own, so both themes follow; nothing
+   here sets a colour of its own. The panel's frame, its head and its mark are the shared look's.
    Sections: panel frame · subject panels · findings · rows (unknowns, sessions, settings) ·
    settings page · small screens */
 
 /* ───────────── panel frame (shared by the subject page and Settings) ───────────── */
-.panel { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow-1); }
-.panel-head { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 12px; }
+.panel { min-width: 0; }
+.panel-head { padding: 14px 16px 12px; }
+.panel-head > .pn-actions { flex: none; }
 .panel-head > div:not(.pn-actions) { flex: 1; min-width: 0; }
-.panel-head h2 { font-size: 15px; font-weight: 650; line-height: 1.35; }
-.panel-head p { margin-top: 2px; color: var(--text-2); font-size: 13px; max-width: 90ch; }
-.panel-mark { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px;
-  background: var(--accent-soft); color: var(--accent-ink); }
-.panel > .form, .panel > .pn-body { padding: 0 16px 16px; }
+.panel > .form, .panel > .pn-body { padding: 14px 16px 16px; }
 
 .pn-root { display: grid; gap: 14px; align-content: start; min-width: 0; }
 .pn-heading { display: grid; gap: 2px; }
@@ -22,7 +19,7 @@
 .pn-lede { color: var(--text-2); font-size: 13px; }
 .pn-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
 .pn-body { display: grid; gap: 12px; min-width: 0; }
-.pn.collapsed .panel-head { padding-bottom: 14px; }
+.pn.collapsed .panel-head { padding-bottom: 14px; border-bottom: 0; border-radius: inherit; }
 
 /* A collapsible panel's heading is one button (aria-expanded). */
 .pn-toggle { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; margin-left: -4px;
@@ -119,7 +116,7 @@
 
 /* ───────────── settings page ───────────── */
 .settings { display: grid; gap: 14px; max-width: 920px; }
-.form-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.form-foot { display: flex; align-items: center; justify-content: flex-start; gap: 10px; flex-wrap: wrap; }
 .set-setup { border: 1px solid var(--line); border-radius: 10px; }
 .set-setup .setup-row[data-status="optional"] .setup-mark { background: var(--surface-3); color: var(--text-2); }
 .set-notice p { max-width: 90ch; font-size: 13.5px; color: var(--text-2); }

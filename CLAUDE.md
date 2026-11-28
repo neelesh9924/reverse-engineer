@@ -84,10 +84,21 @@ has the security model.
   subject's browser, Windows job objects.
 - `static/`: `index.html`, `app.js` (the shell), `settings.js`, `theme.js`, and `js/` modules that
   share `window.RE` (`core.js`, `markdown.js`, `evidence.js`, `forms.js`, `tools.js`,
-  `panels.js`, `palette.js`), styles in `app.css` and `css/`.
+  `panels.js`, `palette.js`), styles in `brand.css` (first), then `app.css` and `css/`.
+- `static/brand.css`, `static/brand.js`, `static/fonts/`, `docs/the-look.md` and
+  `dev/brand_tokens.py` are the look this studio SHARES byte for byte with its sibling studios
+  (the colours, the menu's ground, the controls, dialogs and toasts, and the bar's pieces):
+  never edit a copy here alone; change it in one studio, then copy it to all. Read
+  `docs/the-look.md` before changing the page: it is the bar every page clears. `static/app.css`
+  and `static/css/` hold this studio's own parts and layout, and `static/art/` its stickers,
+  drawn in the studios' one style. `brand.js` is a module, so `app.js` brings it in by
+  `import()` before its first drawing, as it does `attach.js`, and keeps it as `RE.brand`;
+  `RE.art(name)` draws a sticker. A sticker sits inside its band, clear of the band's edge,
+  and no decorative motion runs on past five seconds (`tests/test_look.py`, and in a browser
+  `tests/test_ui.py`).
 - `dev/`: `demo_server.py` (the studio on stand-ins with sample data), `shots.py` (README
   screenshots, scrubbed of the user's name and folders), `cdp.py` (a small DevTools client),
-  `make_icon.py`.
+  `brand_tokens.py` (the shared look's colour table and its contrast check).
 
 ## Working here (Windows)
 

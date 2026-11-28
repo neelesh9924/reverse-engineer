@@ -25,6 +25,15 @@ Claude and Claude Code are products of Anthropic. "Claude" and "Anthropic" are t
 Anthropic, PBC. The studio runs the Claude Code program you install and sign in to yourself;
 your use of Claude is governed by your agreement with Anthropic.
 
+## Bricolage Grotesque and Caveat
+
+The page's display face and its hand, served from `static/fonts/` (the look this studio shares
+with its sibling studios, `static/brand.css`): Bricolage Grotesque
+(<https://github.com/ateliertriay/bricolage>, Copyright 2022 The Bricolage Grotesque Project
+Authors) and Caveat (<https://github.com/googlefonts/caveat>, Copyright 2014 The Caveat Project
+Authors), each under the SIL Open Font License, Version 1.1, whose full text is beside each
+font: `static/fonts/bricolage-grotesque-OFL.txt` and `static/fonts/caveat-OFL.txt`.
+
 ## No affiliation
 
 This project is independent. It is not affiliated with, sponsored by or endorsed by the REA

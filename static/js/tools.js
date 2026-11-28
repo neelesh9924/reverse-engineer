@@ -75,7 +75,7 @@
     if (!cat || !cat.ready || !Array.isArray(cat.categories)) {
       const notBuilt = cat && !cat.error;
       RE.put(container, h("div", { class: "empty tl-not-ready" },
-        icon("tools", 30),
+        RE.art("tools", "state-art"),
         h("h2", null, notBuilt ? "REA isn’t built yet" : "The tool list didn’t load"),
         h("p", null, notBuilt
           ? "Build REA once in its own checkout (npm ci, then npm run build:cached with Node 24), then come back here. Settings shows where the studio looks for it."
@@ -763,7 +763,7 @@
       if (T.query.trim()) parts.push(h("button", { class: "btn small", type: "button", onclick: () => { T.els.search.value = ""; setQuery(""); T.els.search.focus(); } }, "Clear the search"));
       if (T.filters.safe || T.filters.closed) parts.push(h("button", { class: "btn small ghost", type: "button", onclick: clearFilters }, "Show hidden tools"));
       if (view !== "all") parts.push(h("button", { class: "btn small ghost", type: "button", onclick: () => setView("all") }, "Show all tools"));
-      RE.put(emptyEl, parts);
+      RE.put(emptyEl, RE.art("tools", "state-art"), parts);
     }
     if (announce) announceSoon(shown ? `${shown} tool${shown === 1 ? "" : "s"} shown.` : "No tools match.");
   }

@@ -9,6 +9,10 @@ subject's screenshot, opens a subject with no findings, checks a dialog returns 
 page from the palette, toggles the theme, runs a tool from the Tools page, asks Claude (the
 stand-in) and gets an answer, and checks a 400px-wide window never scrolls sideways.
 
+Then the studios' shared look (docs/the-look.md): every sticker keeps to its band at every width the layout changes at,
+measured by its box and by its pixels; an engine started before your eyes sends its gears to the bar; and the look is
+drawn (the stickers, the bar's amber and its teeth, the menu's ground, the display face, nothing moving on and on).
+
 Skipped when no Chrome or Edge is found, or when REVERSE_ENGINEER_SKIP_UI=1 (as CI sets).
 """
 import json
@@ -51,6 +55,116 @@ VISIBLE_H1 = r"""
 """
 
 OPEN_DIALOG = "document.querySelector('dialog[open]')"
+
+# ---- the studios' shared look: a sticker keeps to its band (docs/the-look.md) ----
+# In the page: every sticker in a band (the top bar, a page's flood, Ask Claude's head) wholly inside the band's own
+# ground, clear of its edge strip (the 15 px its ::after draws from 1 px above its foot) with room to spare, over no
+# control, text, panel or chip, and taking no pointer. Returns what it found and the stickers it looked at.
+STICKERS = r"""(room) => {
+  const visible = (el) => {
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const s = getComputedStyle(n)
+      if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false
+    }
+    const r = el.getBoundingClientRect()
+    return r.width > 0 && r.height > 0
+  }
+  const meets = (a, b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1
+  const name = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${el.classList.length ? `.${[...el.classList].slice(0, 2).join('.')}` : ''}`
+    + (el.tagName === 'IMG' ? ` (${(el.getAttribute('src') || '').split('/').pop()})` : ` “${(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0, 28)}”`)
+  // a box as it shows: clipped by every box from `from` up that clips what it holds (what scrolls it)
+  const clipped = (r, from) => {
+    for (let n = from; n && n !== document.documentElement; n = n.parentElement) {
+      if (getComputedStyle(n).overflow === 'visible') continue
+      const c = n.getBoundingClientRect()
+      r = { left: Math.max(r.left, c.left), right: Math.min(r.right, c.right), top: Math.max(r.top, c.top), bottom: Math.min(r.bottom, c.bottom) }
+    }
+    return r
+  }
+  const shown = (el) => clipped(el.getBoundingClientRect(), el.parentElement)
+  const found = []
+  const subjects = []
+  const all = [...document.querySelectorAll('img.sticker')]
+  for (const sticker of document.querySelectorAll('img.sticker, .top-stamp, .head-stamp')) {
+    if (!visible(sticker) || sticker.closest('.nav-mark, .state-art, dialog, .flying, .msg, button, a')) continue
+    const band = sticker.closest('.flood, .topbar, .new-head, .assist-head, .job-head')
+    if (!band) continue
+    let box = band.getBoundingClientRect()
+    let last = band
+    const parts = [band]
+    for (let next = band.nextElementSibling; next && next.classList.contains('flood') && Math.abs(next.getBoundingClientRect().top - box.bottom) < 2; next = next.nextElementSibling) {
+      const r = next.getBoundingClientRect()
+      box = { left: Math.min(box.left, r.left), right: Math.max(box.right, r.right), top: box.top, bottom: r.bottom }
+      last = next
+      parts.push(next)
+    }
+    // the part of it that shows: what scrolls its band may take it out of sight (a top's sticker drifting up as the
+    // page scrolls it away), its band never (a sticker cut by its own band is a sticker cut)
+    const s = clipped(sticker.getBoundingClientRect(), band.parentElement)
+    if (s.right - s.left < 1 || s.bottom - s.top < 1) continue
+    const after = getComputedStyle(last, '::after')
+    const edged = after.content !== 'none' && after.display !== 'none' && Number(after.opacity) > 0
+    if (edged && meets(s, { left: box.left, right: box.right, top: box.bottom - 1 - room, bottom: box.bottom + 14 })) found.push(`${name(sticker)} meets the edge of ${name(last)}`)
+    if (s.top < box.top - 0.5 || s.left < box.left - 0.5 || s.right > box.right + 0.5 || s.bottom > box.bottom + 0.5) found.push(`${name(sticker)} outside its band ${name(band)}`)
+    // what it could cover: the part of each that shows, and for one outside the band only where the sticker itself is
+    // outside the band (behind the band, a thing is the band's to hide, not the sticker's)
+    for (const el of document.querySelectorAll('button, a[href], input, select, textarea, h1, h2, h3, h4, p, .seal, .panel, .card, .chip')) {
+      if (el.contains(sticker) || sticker.contains(el) || !visible(el)) continue
+      const r = shown(el)
+      if (!meets(s, r)) continue
+      const o = { left: Math.max(s.left, r.left), right: Math.min(s.right, r.right), top: Math.max(s.top, r.top), bottom: Math.min(s.bottom, r.bottom) }
+      const inBand = parts.some((part) => part.contains(el))
+      const behindBand = !inBand && o.left >= box.left - 0.5 && o.right <= box.right + 0.5 && o.top >= box.top - 0.5 && o.bottom <= box.bottom + 0.5
+      if (!behindBand) found.push(`${name(sticker)} covers ${name(el)}`)
+    }
+    if (sticker.tagName === 'IMG') {
+      if (getComputedStyle(sticker).pointerEvents !== 'none') found.push(`${name(sticker)} takes the pointer`)
+      subjects.push({ index: all.indexOf(sticker), name: name(sticker) })
+    }
+  }
+  return { found, subjects }
+}"""
+# The time-driven motion finished (a sticker at rest, a pop landed); the reader's scroll-driven motion kept.
+SETTLE = r"""() => {
+  for (const a of document.getAnimations()) {
+    const t = a.effect && a.effect.getComputedTiming()
+    if (a.timeline === document.timeline && t && t.iterations !== Infinity) a.finish()
+  }
+}"""
+# How many of a sticker's own pixels (it drawn with no edge anywhere, against the same ground without it) change when
+# the edges come back: none, when nothing paints over it. Takes three PNGs of its box, as base64.
+COMPARE = r"""async ([normal, noEdge, bare]) => {
+  const load = async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+    const g = canvas.getContext('2d')
+    g.drawImage(bitmap, 0, 0)
+    return g.getImageData(0, 0, bitmap.width, bitmap.height).data
+  }
+  const [a, b, c] = await Promise.all([normal, noEdge, bare].map(load))
+  const far = (p, q, i) => Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 36
+  let own = 0
+  let changed = 0
+  for (let i = 0; i < a.length; i += 4) {
+    if (!far(b, c, i)) continue
+    own++
+    if (far(a, b, i)) changed++
+  }
+  return { own, changed }
+}"""
+EDGES_OFF = ".edged::after { visibility: hidden !important; }"
+# Everything that scrolls moved on by `by` pixels, or back to its top (0).
+SCROLL = r"""(by) => {
+  for (const el of [document.scrollingElement, ...document.querySelectorAll('*')]) {
+    if (!el || !el.getClientRects().length) continue
+    if (by === 0) { if (el.scrollTop) el.scrollTop = 0; continue }
+    const s = getComputedStyle(el)
+    if ((el === document.scrollingElement || /(auto|scroll)/.test(s.overflowY)) && el.scrollHeight > el.clientHeight + 10) el.scrollTop += by
+  }
+}"""
+# A wide window, a phone, and each side of every width the page's layout changes at (1500, 1100 and 760 px).
+LOOK_SIZES = ((1920, 1040), (1501, 900), (1499, 900), (1101, 800), (1100, 800), (761, 900), (760, 900), (393, 852))
 
 
 def _problem_events(events):
@@ -579,6 +693,134 @@ class PageSmokeTest(unittest.TestCase):
         for key, entry in saved().get("backends", {}).items():
             self.assertFalse(entry.get("path") and entry.get("path") == found_paths.get(key), f"{key}: its found path was saved as the user's own")
         self.assert_view_is_sound("Settings page with found paths")
+
+    # ---- the studios' shared look (docs/the-look.md) ----
+
+    def size(self, width, height):
+        self.page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+
+    def sticker_pixels(self, subjects):
+        """The pixel test: each band sticker's box shot as it is, with the edges hidden, and with the edges and the
+        sticker hidden. None of the sticker's own pixels may change when the edges come back."""
+        said = []
+        width, height = self.page.evaluate("[innerWidth, innerHeight]")
+        for subject in subjects:
+            nth = f"document.querySelectorAll('img.sticker')[{subject['index']}]"
+            box = self.page.evaluate(f"(() => {{ const b = {nth}.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }})()")
+            x, y = max(0, int(box[0]) - 2), max(0, int(box[1]) - 2)
+            clip = {"x": x, "y": y, "width": min(width, int(box[2]) + 3) - x, "height": min(height, int(box[3]) + 3) - y, "scale": 1}
+            if clip["width"] < 8 or clip["height"] < 8:
+                continue
+            shots = [self.page.call("Page.captureScreenshot", {"format": "png", "clip": clip})["data"]]
+            self.page.evaluate(f"(() => {{ const s = new CSSStyleSheet(); s.replaceSync({json.dumps(EDGES_OFF)}); "
+                               "document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; window.__edgesOff = s; })()")
+            shots.append(self.page.call("Page.captureScreenshot", {"format": "png", "clip": clip})["data"])
+            self.page.evaluate(f"(() => {{ {nth}.style.visibility = 'hidden'; }})()")
+            shots.append(self.page.call("Page.captureScreenshot", {"format": "png", "clip": clip})["data"])
+            self.page.evaluate(f"(() => {{ {nth}.style.visibility = ''; "
+                               "document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== window.__edgesOff); })()")
+            seen = self.page.evaluate(f"({COMPARE})({json.dumps(shots)})")
+            if seen["changed"] > 6:
+                said.append(f"{subject['name']}: {seen['changed']} of its {seen['own']} pixels covered by an edge")
+        return said
+
+    def stickers_kept(self, where):
+        """A place looked at as it is and with its scrolling parts moved on a little (a top folded, a pane scrolled): by
+        its boxes both times; by its pixels while the window itself is not scrolled (a shot is cut from the window)."""
+        said, looked = [], 0
+        for by in (0, 140):
+            if by:
+                self.page.evaluate(f"({SCROLL})({by})")
+                self.page.pump(0.4)
+            self.page.evaluate(f"({SETTLE})()")
+            self.page.pump(0.2)
+            seen = self.page.evaluate(f"({STICKERS})(4)")
+            found = list(seen["found"])
+            looked += len(seen["subjects"])
+            if not self.page.evaluate("window.scrollY"):
+                found += self.sticker_pixels(seen["subjects"])
+            said += [f"{where}{' scrolled' if by else ''}: {f}" for f in found]
+        self.page.evaluate(f"({SCROLL})(0)")
+        return said, looked
+
+    def test_27_every_sticker_keeps_to_its_band_at_every_width(self):
+        kept, looked = [], 0
+        try:
+            for width, height in LOOK_SIZES:
+                self.size(width, height)
+                for view in (self.httpd.demo["app"], self.httpd.demo["website"], "~tools", "~settings"):
+                    self.go(view)
+                    self.page.pump(1.2)
+                    said, seen = self.stickers_kept(f"{width} {view}")
+                    kept += said
+                    looked += seen
+        finally:
+            self.size(self.browser.width, self.browser.height)
+        self.assertEqual(kept, [])
+        self.assertGreaterEqual(looked, 60, "too few stickers in a band were looked at for the check to mean anything")
+
+    def test_28_an_engine_started_before_your_eyes_sends_its_gears_to_the_bar(self):
+        bar = "((document.querySelector('#topArt img') || {}).src || '').split('/static/')[1]"
+        self.go(self.httpd.demo["tool"])
+        self.until(f"!document.querySelector('#engineBtn').hidden && {bar}", "the subject's bar with its sticker")
+        if self.page.evaluate(bar) == "art/run.webp":   # its engine was left running: closed first
+            self.page.evaluate("document.querySelector('#engineBtn').click()")
+            self.until(f"{bar} !== 'art/run.webp' && document.querySelector('#engineBtn').dataset.action === 'open'", "the engine closed", timeout=30)
+        before = self.page.evaluate(bar)
+        self.page.evaluate("(() => { window.__flew = []; new MutationObserver(() => { const f = document.querySelector('.flying'); "
+                           "if (f) window.__flew.push(f.src.split('/static/')[1]); }).observe(document.body, { childList: true }); })()")
+        self.page.evaluate("document.querySelector('#engineBtn').click()")
+        self.until(f"{bar} === 'art/run.webp'", "two gears on the bar once the engine runs", timeout=30)
+        self.page.pump(0.5)
+        self.assertEqual([before, self.page.evaluate("[...new Set(window.__flew)]")], ["art/subject.webp", ["art/run.webp"]])
+
+    def test_29_the_shared_look_is_drawn(self):
+        was = self.page.evaluate("window.studioTheme.get()")
+        self.page.evaluate("window.studioTheme.set('light')")
+        try:
+            self.go(self.httpd.demo["app"])
+            self.until("document.querySelectorAll('#list .nav-mark img.sticker').length >= 3 && "
+                       "[...document.querySelectorAll('img.sticker')].every((i) => i.complete)", "the stickers loaded")
+            look = self.page.evaluate("""(() => {
+              const top = document.getElementById('top');
+              return {
+                studio: document.documentElement.dataset.studio,
+                undrawn: [...document.querySelectorAll('img.sticker')].filter((i) => !i.naturalWidth).map((i) => i.src.split('/static/')[1]),
+                bar: getComputedStyle(top).backgroundColor,
+                teeth: getComputedStyle(top, '::after').content !== 'none',
+                menu: getComputedStyle(document.getElementById('sidebar')).backgroundColor,
+                face: [...document.fonts].some((f) => f.family.replace(/"/g, '') === 'Bricolage Grotesque' && f.status === 'loaded'),
+                kinds: ['archive.webp', 'subject.webp', 'website.webp'].filter((name) =>
+                  ![...document.querySelectorAll('#list .nav-mark img')].some((i) => i.src.endsWith('/art/' + name))),
+                endless: document.getAnimations().filter((a) => a.effect && a.effect.getComputedTiming().iterations === Infinity
+                  && !/^(pulse|spin)$/.test(a.animationName || '')).map((a) => a.animationName || 'an animation'),
+              };
+            })()""")
+        finally:
+            self.page.evaluate(f"window.studioTheme.set({json.dumps(was)})")
+        self.assertEqual(look, {"studio": "reverse", "undrawn": [], "bar": "rgb(168, 82, 10)", "teeth": True, "menu": "rgb(67, 42, 8)",
+                                "face": True, "kinds": [], "endless": []})
+
+    def test_30_a_poll_while_settings_is_being_drawn_changes_nothing(self):
+        """Settings reads its values before it draws its sections. A poll that lands in between (as one did while these
+        checks went from page to page) has nothing to update yet, and must leave it at that: no error, nothing thrown."""
+        said = self.page.evaluate("""(async () => {
+          const real = window.fetch, log = console.error, errors = [], pause = (ms) => new Promise((r) => setTimeout(r, ms));
+          console.error = (...args) => { errors.push(args.map(String).join(' ').slice(0, 120)); };
+          window.fetch = (url, ...rest) => (String(url).includes('/api/settings') ? pause(2600).then(() => real(url, ...rest)) : real(url, ...rest));
+          try {
+            location.hash = '~tools';
+            await pause(400);
+            location.hash = '~settings';
+            await pause(2300);   // longer than a poll's turn, so one has landed; Settings' values are not back yet
+            const drawn = !!document.querySelector('#settingsPage .settings');
+            let direct = 'kept';
+            try { window.studioSettings.refresh(window.RE.state.checks); } catch (err) { direct = String(err); }
+            return [drawn, direct, errors];
+          } finally { window.fetch = real; console.error = log; }
+        })()""")
+        self.assertEqual(said, [False, "kept", []])
+        self.until("document.querySelector('#settingsPage .settings')", "Settings drawn once its values are back")
 
     def test_99_no_errors_along_the_way(self):
         self.assert_no_page_errors("while using the page")

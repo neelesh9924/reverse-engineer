@@ -999,7 +999,7 @@
           empty.dataset.kind = k;
           keepFocus(empty, () => put(empty, filtered
             ? [h("p", null, "Nothing matches these filters."), button("Clear the search and filters", { act: "reset", onclick: resetFilters })]
-            : [h("p", null, h("b", null, "No findings yet. ")), h("p", null, "Ask Claude something, use a quick action, or run a tool from the Tools page. Every result lands here with its evidence.")]),
+            : [RE.art("findings", "state-art"), h("p", null, h("b", null, "No findings yet. ")), h("p", null, "Ask Claude something, use a quick action, or run a tool from the Tools page. Every result lands here with its evidence.")]),
           () => search);
         }
       }

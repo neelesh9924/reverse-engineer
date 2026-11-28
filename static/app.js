@@ -6,7 +6,7 @@
   "use strict";
 
   const RE = window.RE;
-  const { h, icon, put } = RE;
+  const { h, icon, put, art } = RE;
   const $ = (id) => document.getElementById(id);
   const state = RE.state;
   state.offline = false;
@@ -16,11 +16,12 @@
   const DEFAULT_HINT = "REA runs on this PC. Your question, the tool results Claude reads and the files it opens are sent to Anthropic.";
 
   const KINDS = {
-    executable: { label: "Executable or library", short: "Executable", icon: "chip" },
-    archive: { label: "Archive or app bundle", short: "Archive", icon: "archive" },
-    database: { label: "Analysis database", short: "Analysis database", icon: "database" },
-    artifact: { label: "Other artifact", short: "Artifact", icon: "file" },
-    website: { label: "Website", short: "Website", icon: "globe" },
+    // art: the kind's sticker (static/art), in the menu and on the bar
+    executable: { label: "Executable or library", short: "Executable", icon: "chip", art: "subject" },
+    archive: { label: "Archive or app bundle", short: "Archive", icon: "archive", art: "archive" },
+    database: { label: "Analysis database", short: "Analysis database", icon: "database", art: "database" },
+    artifact: { label: "Other artifact", short: "Artifact", icon: "file", art: "artifact" },
+    website: { label: "Website", short: "Website", icon: "globe", art: "website" },
   };
   const kindOf = (s) => KINDS[s && s.kind] || KINDS.executable;
   const isWeb = (s) => !!s && s.kind === "website";
@@ -102,7 +103,7 @@
       seen.add(s.slug);
       let row = rows.get(s.slug);
       if (!row) { row = makeRow(s.slug); rows.set(s.slug, row); }
-      if (row.kind !== s.kind) { row.kind = s.kind; put(row.mark, icon(kindOf(s).icon, 16)); }
+      if (row.kind !== s.kind) { row.kind = s.kind; put(row.mark, art(kindOf(s).art)); }
       const [sub, dot] = rowStatus(s);
       setText(row.name, s.name);
       setText(row.sub, sub);
@@ -138,6 +139,21 @@
   // ---------- top bar ----------
   let titleMarkKey = "";
   let statusSig = "";
+  // The bar's sticker: the subject's kind, or two gears turning while its engine runs; on Tools and Settings the page's
+  // own. An engine started before your eyes is the moment: the gears fly from its button to their place on the bar
+  // (still under reduced motion, and never over an open dialog).
+  let ranWas = { slug: "", running: false };
+  function topArt(name, s) {
+    const box = $("topArt");
+    if (RE.brand && (box.dataset.art || "") !== name) {
+      box.dataset.art = name;
+      const sticker = name ? art(name, "floats") : null;
+      if (sticker) { put(box, sticker); RE.brand.pop(sticker); } else put(box);
+    }
+    const running = !!s && engineState(s) === "running";
+    if (RE.brand && s && running && ranWas.slug === s.slug && !ranWas.running && !dialogOpen()) RE.brand.fly($("engineBtn"), "run", box);
+    ranWas = { slug: s ? s.slug : "", running };
+  }
   function renderTop() {
     const page = state.page;
     const s = RE.current();
@@ -157,6 +173,8 @@
     show($("engineBtn"), onSubject);
     show($("showAssist"), onSubject && !assistOpen);
     setAttr($("showAssist"), "aria-expanded", String(assistOpen && onSubject));
+    topArt(onSubject ? (engineState(s) === "running" ? "run" : kindOf(s).art) : page === "tools" ? "tools" : page === "settings" ? "settings" : "",
+      onSubject ? s : null);
     if (!onSubject) { if (statusSig) { statusSig = ""; put($("status")); } return; }
 
     // Status chips: built only when what they say changes (they hold nothing focusable).
@@ -281,6 +299,7 @@
     if (page === "subject" && s) RE.store.set("lastSlug", s.slug);
     syncThread();
     if (before !== page || focus) RE.emit("route", { page, slug: state.slug });
+    if (RE.brand && (before !== page || focus)) RE.brand.turn(() => {});   // the page changes as one, its area rising in
     if (focus && !dialogOpen()) {
       const target = headingNow();
       if (target) target.focus({ preventScroll: true });
@@ -671,7 +690,7 @@
     const s = RE.current();
     const workflows = h("div", { class: "suggests", hidden: true });
     const box = h("div", { class: "assist-empty" },
-      h("div", { class: "assist-empty-mark" }, icon("sparkle", 22)),
+      h("div", { class: "assist-empty-mark", "aria-hidden": "true" }, art("tools", "floats")),
       h("b", null, "Take it apart with Claude"),
       h("p", null, `Claude drives REA’s tools on ${s ? s.name : "this subject"}, as in a terminal session. Every result lands in Findings.`),
       h("div", { class: "suggests" }, h("div", { class: "suggest-label", id: "startersLabel" }, "Try asking"),
@@ -681,7 +700,7 @@
     RE.catalog().then((cat) => {
       const prompts = (cat && cat.prompts) || [];
       if (!prompts.length || !box.isConnected) return;
-      put(workflows, h("div", { class: "suggest-label", id: "workflowsLabel" }, "REA workflows"),
+      put(workflows, h("div", { class: "suggest-label", id: "workflowsLabel" }, art("workflow"), "REA workflows"),
         h("ul", { class: "suggest-list", "aria-labelledby": "workflowsLabel" }, prompts.slice(0, 4).map((p) => h("li", null,
           h("button", { class: "suggest", type: "button", onclick: () => runWorkflow(p) },
             h("span", null, icon("flow", 13), p.title || p.name), p.description ? h("small", null, p.description) : null)))),
@@ -879,7 +898,7 @@
       h("button", { class: "pick", type: "button", onclick: () => { d.close(); runWorkflow(p); } },
         h("span", { class: "pick-title" }, icon("flow", 14), p.title || p.name),
         p.description ? h("small", null, p.description) : null))));
-    d = RE.dialog.open({ title: "Start an REA workflow", wide: true,
+    d = RE.dialog.open({ title: "Start an REA workflow", art: "workflow", wide: true,
       body: [h("p", { class: "modal-text" }, `A workflow is one of REA’s own step-by-step investigations. Claude follows it on ${s.name}.`), list] });
   }
   async function runWorkflow(prompt, given = {}) {
@@ -1188,7 +1207,7 @@
 
     sync();
     newDialog = RE.dialog.open({
-      title: "New subject", body: form, wide: true,
+      title: "New subject", art: "found", body: form, wide: true,
       initialFocus: path,
       onClose: () => {
         newDialog = null;
@@ -1248,7 +1267,7 @@
     const danger = h("div", { class: "danger-zone" },
       h("div", null, h("b", null, "Remove this subject"),
         h("p", null, "Forgets its conversation, findings and work folder on this PC. The target itself is left as it is.")), remove);
-    d = RE.dialog.open({ title: "Subject settings", body: [form, danger], initialFocus: name });
+    d = RE.dialog.open({ title: "Subject settings", art: kindOf(s).art, body: [form, danger], initialFocus: name });
   }
 
   // ---------- theme ----------
@@ -1335,9 +1354,9 @@
 
   // ---------- wire up ----------
   for (const [id, name, size] of [
-    ["newSubject", "plus", 16], ["emptyNew", "plus", 16], ["showAssist", "sparkle", 15], ["assistMark", "sparkle", 17],
-    ["emptyMark", "target", 28], ["assistClear", "trash", 15], ["hideAssist", "panel", 15], ["sendBtn", "send", 16],
-    ["stopBtn", "stop", 13], ["sideNote", "lock", 13], ["openTools", "tools", 17], ["openSettings", "settings", 17],
+    ["emptyNew", "plus", 16], ["showAssist", "sparkle", 15],
+    ["assistClear", "trash", 15], ["hideAssist", "panel", 15], ["sendBtn", "send", 16],
+    ["stopBtn", "stop", 13], ["sideNote", "lock", 13],
     ["subjectSettings", "gear", 17], ["setupFoot", "alert", 14], ["openPalette", "search", 15], ["shortcutsBtn", "keyboard", 16],
     ["workflowBtn", "flow", 14],
   ]) { const el = $(id); if (el) el.prepend(icon(name, size)); }
@@ -1398,10 +1417,23 @@
   wireResize();
   // Attachments: a paperclip, a drop on the Ask panel, a paste in the composer. attach.js is a
   // module, so it is imported; the first poll waits for it, so sent files draw as chips.
-  import("/static/attach.js").then((mod) => {
+  const attachIn = import("/static/attach.js").then((mod) => {
     attachJs = mod;
     att = mod.attacher({ button: $("attachBtn"), chips: $("askFiles"), zones: [$("assist")], paste: [$("askForm")],
       limits: attachLimits, blocked: () => !!blockReason() });
     $("attachBtn").addEventListener("click", () => { const why = blockReason(); if (why) RE.announce(why, "assertive"); });
-  }).catch((err) => console.error("Attachments could not load:", err)).finally(refresh);
+  }).catch((err) => console.error("Attachments could not load:", err));
+  // The studios' shared look (static/brand.js: its stickers and its motion) is a module too. Once both are in (or have
+  // failed: the page works without either), the menu's own marks, Ask Claude's and the empty page's are set, and the
+  // first poll draws the rest.
+  const brandIn = import("/static/brand.js").then((mod) => { RE.brand = mod; })
+    .catch((err) => console.error("The shared look's script could not load:", err));
+  Promise.all([attachIn, brandIn]).finally(() => {
+    for (const [id, name] of [["newSubject", "found"], ["openTools", "tools"], ["openSettings", "settings"]]) {
+      $(id).prepend(h("span", { class: "nav-mark", "aria-hidden": "true" }, art(name)));
+    }
+    put($("assistMark"), art("chat"));
+    put($("emptyMark"), art("subject", "floats"));
+    refresh();
+  });
 })();

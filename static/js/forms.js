@@ -646,7 +646,7 @@
         if (handle) handle.close();
       });
       cancel.addEventListener("click", () => { finish(null); if (handle) handle.close(); });
-      handle = RE.dialog.open({ title: p.title || p.name || "REA workflow", body: formEl, onClose: () => finish(null) });
+      handle = RE.dialog.open({ title: p.title || p.name || "REA workflow", art: "workflow", body: formEl, onClose: () => finish(null) });
       const first = args.length ? form.controls[(args.find((a) => !prefill[a.name]) || args[0]).name] : submit;
       if (first) setTimeout(() => { if (document.contains(first)) first.focus(); }, 0);
     });

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-choice="auto">
+<html lang="en" data-choice="auto" data-studio="reverse">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,6 +8,7 @@
   <title>Reverse Engineer</title>
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
   <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/brand.css">
   <link rel="stylesheet" href="/static/app.css">
   <link rel="stylesheet" href="/static/css/render.css">
   <link rel="stylesheet" href="/static/css/tools.css">
@@ -24,7 +25,7 @@
         <img class="logo" src="/static/icon.svg" width="30" height="30" alt="">
         <span class="brand-text"><span>Reverse Engineer</span><small>REA and Claude, on your PC</small></span>
       </div>
-      <button id="newSubject" class="btn primary wide" type="button" aria-keyshortcuts="Alt+N"><span>New subject</span></button>
+      <button id="newSubject" class="btn soft wide" type="button" aria-keyshortcuts="Alt+N"><span>New subject</span></button>
       <button id="openPalette" class="search-btn" type="button" aria-keyshortcuts="Control+K"
               aria-label="Search subjects, pages, tools and actions (Ctrl+K)"><span>Search or jump to…</span><kbd>Ctrl K</kbd></button>
 
@@ -44,8 +45,9 @@
       </p>
     </nav>
 
-    <main id="main" class="main" tabindex="-1">
-      <header id="top" class="topbar" hidden>
+    <main id="main" class="main view-turn" tabindex="-1">
+      <header id="top" class="topbar flood edged" hidden>
+        <div id="topArt" class="top-art" aria-hidden="true"></div>
         <div class="titles">
           <span id="titleMark" class="title-mark" aria-hidden="true"></span>
           <div class="title-text">
@@ -69,11 +71,13 @@
 
       <section id="emptyPage" class="page empty-page" aria-labelledby="emptyTitle" hidden>
         <div class="welcome">
+          <div class="welcome-top flood edged">
           <div id="emptyMark" class="empty-mark" aria-hidden="true"></div>
           <h1 id="emptyTitle" tabindex="-1">Take software apart, down to the evidence</h1>
           <p class="welcome-lede">Point REA at something on this PC (a program, an app bundle, an APK, a capture) or at a website,
             then work through it with Claude. Every result is kept as a finding with its evidence and its limits.</p>
           <button id="emptyNew" class="btn primary large" type="button" aria-keyshortcuts="Alt+N"><span>New subject</span></button>
+          </div>
           <section class="setup" aria-labelledby="setupTitle">
             <h2 id="setupTitle">Before you start</h2>
             <ul id="setupList" class="setup-list"></ul>
