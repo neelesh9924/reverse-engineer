@@ -765,11 +765,12 @@
     if (typeof ms !== "number") return String(ms);
     return ms >= 1000 ? `${(ms / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} s` : `${fmtN(ms)} ms`;
   }
+  function openInTools(name) {
+    if (RE.tools && RE.tools.openTool) RE.tools.openTool(name);
+    else RE.go(`#~tools/${encodeURIComponent(name)}`);
+  }
   function openToolButton(name) {
-    return h("button", { type: "button", class: "btn small", onclick: () => {
-      if (RE.tools && RE.tools.openTool) RE.tools.openTool(name);
-      else RE.go(`#~tools/${encodeURIComponent(name)}`);
-    } }, icon("re-tools"), `Open ${name} in Tools`);
+    return h("button", { type: "button", class: "btn small", onclick: () => openInTools(name) }, icon("re-tools"), `Open ${name} in Tools`);
   }
   function errorView(error, opts = {}) {
     const e = isObj(error) ? error : { code: "error", category: "unknown", message: String(error ?? "") };
@@ -1030,7 +1031,33 @@
     };
     det.addEventListener("toggle", () => { if (det.open) build(); });
     if (opts.open) { build(); det.open = true; }
+    cardParts.set(det, { entry, opts, build });
     return det;
+  }
+
+  // A card's right-click options (brand.js menu, wired by the Findings panel): opening it, then what the buttons inside
+  // it do, in their words and by the same code. The body is built first when an option needs a button in it.
+  const cardParts = new WeakMap();
+  function cardOptions(det) {
+    const part = cardParts.get(det);
+    if (!part) return [];
+    const { entry, opts, build } = part;
+    const open = () => { build(); det.open = true; };
+    const list = [{ label: det.open ? "Close" : "Open", run: () => { if (det.open) det.open = false; else open(); } }];
+    if (entry.tool && slugOf(opts)) {
+      if (!(entry.error && entry.error.retryable === false)) {
+        list.push({ label: "Run again", run: () => {
+          open();   // its own button (argsView), not one in a page shown inside it
+          const again = det.querySelector(":scope > .ev-body > .ev-view > .ev-section > .ev-actions > [data-act='run-again']");
+          if (again) again.click();
+        } });
+      }
+      list.push({ label: `Open ${entry.tool} in Tools`, run: () => openInTools(entry.tool) });
+    }
+    list.push({ label: "Copy JSON", run: () => RE.copy(JSON.stringify(entry, null, 2)) });
+    const ev = envelopeOf(entry);
+    if (ev && ev.evidence_id) list.push({ label: "Copy the evidence id", run: () => RE.copy(ev.evidence_id) });
+    return list;
   }
 
   const SOURCES = { claude: "Claude ran this", tools: "Run from the Tools page", panel: "Run from the subject page" };
@@ -1086,7 +1113,11 @@
     const buttons = [];
     if (entry.tool && slug) {
       // REA's "retryable: false" means the unchanged call fails the same way, so offer only the form
-      if (!(entry.error && entry.error.retryable === false)) buttons.push(actionButton("Run again", entry.tool, args, out, opts, `${titleOf(entry)}, run again`));
+      if (!(entry.error && entry.error.retryable === false)) {
+        const again = actionButton("Run again", entry.tool, args, out, opts, `${titleOf(entry)}, run again`);
+        again.dataset.act = "run-again";   // its card's right-click Run again presses it (cardOptions)
+        buttons.push(again);
+      }
       buttons.push(openToolButton(entry.tool));
     }
     let list;
@@ -1186,5 +1217,5 @@
     };
   }
 
-  RE.evidence = { card, body, renderValue, errorView, summary, fromResult, reveal, table: tableView, copyButton, chip, statusChip };
+  RE.evidence = { card, cardOptions, body, renderValue, errorView, summary, fromResult, reveal, table: tableView, copyButton, chip, statusChip };
 })();

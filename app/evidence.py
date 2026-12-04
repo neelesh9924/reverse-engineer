@@ -410,6 +410,28 @@ def clear(slug):
         _bump(slug)
 
 
+def delete(slug, entry_id):
+    """Delete one finding by its id (its right-click Delete); False when it is not there. The log is rewritten without
+    it, and a blob only it used goes too."""
+    _check_slug(slug)
+    with lock_for(slug):
+        if not subjects.exists(slug):
+            return False
+        log = _load(slug)
+        before = log.entries
+        kept = [entry for entry in before if entry.get("id") != entry_id]
+        if len(kept) == len(before):
+            return False
+        log.entries = kept
+        try:
+            _compact(slug, log)
+        except OSError as exc:
+            log.entries = before   # the file is as it was, so memory stays with it
+            raise EvidenceError(f"The finding could not be deleted: {exc}") from exc
+        _bump(slug)
+        return True
+
+
 def remove_all(slug):
     """Forget this subject's findings entirely, files and memory (when the subject is removed)."""
     _check_slug(slug)

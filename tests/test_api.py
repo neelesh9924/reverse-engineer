@@ -93,6 +93,34 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.findings()["total"], 0)
         self.assertGreater(self.client.brief(self.slug)["evidence_rev"], before)
 
+    def test_delete_one_finding(self):
+        first = self.run_tool("binary_overview")["entry"]
+        second = self.run_tool("list_strings")["entry"]
+        before = self.client.brief(self.slug)["evidence_rev"]
+        _, reply = self.client.post("/api/evidence/delete", {"slug": self.slug, "id": first["id"]})
+        self.assertTrue(reply.get("ok"), reply)
+        self.assertEqual([e["id"] for e in self.findings()["items"]], [second["id"]])
+        self.assertGreater(self.client.brief(self.slug)["evidence_rev"], before)
+        for body in ({"id": first["id"]}, {"id": ""}, {"id": 7}, {}):
+            _, reply = self.client.post("/api/evidence/delete", {"slug": self.slug, **body})
+            self.assertEqual(reply, {"error": "That finding is no longer there."}, body)
+        self.assertEqual(self.findings()["total"], 1)
+
+    def test_deleting_a_finding_keeps_the_debug_sessions_true(self):
+        started = self.run_tool("start_frida_session", {"mode": "spawn"}, confirmed=True)["entry"]
+        _, reply = self.client.post("/api/evidence/delete", {"slug": self.slug, "id": started["id"]})
+        self.assertIn("Debug sessions", reply.get("error", ""), "an open session's finding was deleted")
+        self.assertEqual(len(self.client.get(f"/api/sessions?slug={self.slug}")[1]["sessions"]), 1)
+        closed = self.run_tool("close_frida_session", {"session_id": "frida-1"}, confirmed=True)["entry"]
+        _, reply = self.client.post("/api/evidence/delete", {"slug": self.slug, "id": closed["id"]})
+        self.assertIn("error", reply, "deleting the close would show the session open again")
+        _, reply = self.client.post("/api/evidence/delete", {"slug": self.slug, "id": started["id"]})
+        self.assertTrue(reply.get("ok"), reply)   # closed: the start's finding changes nothing now
+        self.client.post("/api/subject/close", {"slug": self.slug, "what": "engine"})
+        _, reply = self.client.post("/api/evidence/delete", {"slug": self.slug, "id": closed["id"]})
+        self.assertTrue(reply.get("ok"), reply)   # the engine is gone, and its sessions with it
+        self.assertEqual(self.findings()["total"], 0)
+
     def test_report_downloads(self):
         self.run_tool("binary_overview")
         self.run_tool("inspect_kernel_module", {"path": str(self.target)})
@@ -262,7 +290,8 @@ class ApiTest(unittest.TestCase):
 
     def test_unknown_subject_is_refused_everywhere(self):
         for path, body in (("/api/tool/run", {"name": "binary_overview"}), ("/api/tool/cancel", {}),
-                           ("/api/evidence/clear", {}), ("/api/subject/open", {}), ("/api/clear", {}),
+                           ("/api/evidence/clear", {}), ("/api/evidence/delete", {"id": "e-000000000000"}),
+                           ("/api/subject/open", {}), ("/api/clear", {}),
                            ("/api/ask", {"text": "hi"})):
             _, reply = self.client.post(path, {"slug": "nope", **body})
             self.assertIn("error", reply, path)

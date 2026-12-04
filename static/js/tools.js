@@ -159,6 +159,7 @@
     const main = h("div", { class: "tl-main" }, h("div", { class: "tl-head" }, viewTitle, count), empty, list);
 
     T.root = h("div", { class: "tl" }, bar, h("div", { class: "tl-layout" }, side, main));
+    if (RE.brand) RE.brand.menu(list, ".tl-run, .tl-tool", menuOptions);
     RE.put(container, T.root);
     Object.assign(T.els, { picker, subjectState, addSubject, search, catList, viewTitle, count, empty, recentBox, list });
     const views = ["all", "fav", "recent", ...T.groups.map((g) => g.name)];
@@ -208,6 +209,27 @@
   }
   function badge(kind, text, why) { return h("span", { class: `tl-badge ${kind}`, title: why }, text); }
 
+  // A tool's right-click options: opening it, its star, and once it is open the buttons under its form, in their words
+  // and by the same functions. A right-click on a finished run gives the run's own (runOptions).
+  function menuOptions(el) {
+    if (el.classList.contains("tl-run") && runOptions.has(el)) return runOptions.get(el)();
+    const box = el.closest(".tl-tool");
+    const it = box && T.items.get(box.dataset.name);
+    if (!it) return [];
+    const open = it.toggle.getAttribute("aria-expanded") === "true";
+    const fav = favourites().includes(it.tool.name);
+    const ready = open && it.built;
+    const going = it.running && !it.running.pending;
+    return [
+      { label: open ? "Close" : "Open", run: () => setOpen(it, !open) },
+      ready && (going ? { label: "Cancel", disabled: !!it.running.cancelled, run: () => cancel(it) } : { label: "Run", disabled: !!it.running, run: () => run(it) }),
+      { label: fav ? "Remove from favourites" : "Add to favourites", run: () => toggleFavourite(it) },
+      ready && { label: "Reset", run: () => resetFields(it) },
+      ready && { label: "Copy arguments", run: () => copyArguments(it) },
+      ready && { label: "Paste arguments…", run: () => pasteArguments(it) },
+    ];
+  }
+
   function setOpen(it, open, opts = {}) {
     if (!it) return;
     it.toggle.setAttribute("aria-expanded", String(open));
@@ -239,15 +261,11 @@
       icon("stop", 14), h("span", null, "Cancel"));
     it.cancelBtn.addEventListener("click", () => cancel(it));
     const reset = h("button", { class: "btn small ghost", type: "button", "aria-label": `Reset the ${tool.title} fields` }, "Reset");
-    reset.addEventListener("click", () => { it.form.reset(); it.form.setErrors([]); fillDefaults(it, true); });
+    reset.addEventListener("click", () => resetFields(it));
     const copy = h("button", { class: "btn small ghost", type: "button", "aria-label": `Copy the ${tool.title} arguments as JSON` },
       icon("copy", 14), h("span", null, "Copy arguments"));
-    copy.addEventListener("click", () => {
-      const r = it.form.read();
-      it.form.setErrors(r.errors);
-      if (!r.ok) return void it.form.focusFirstError();
-      RE.copy(JSON.stringify(r.value, null, 2), copy);
-    });
+    it.copyBtn = copy;
+    copy.addEventListener("click", () => copyArguments(it));
     const paste = h("button", { class: "btn small ghost", type: "button", "aria-label": `Fill the ${tool.title} fields from JSON`,
       "aria-haspopup": "dialog" }, h("span", null, "Paste arguments…"));
     paste.addEventListener("click", () => pasteArguments(it));
@@ -270,6 +288,14 @@
       it.progress, it.results);
     syncWhere(it);
     fillDefaults(it, false);
+  }
+
+  function resetFields(it) { it.form.reset(); it.form.setErrors([]); fillDefaults(it, true); }
+  function copyArguments(it) {
+    const r = it.form.read();
+    it.form.setErrors(r.errors);
+    if (!r.ok) return void it.form.focusFirstError();
+    RE.copy(JSON.stringify(r.value, null, 2), it.copyBtn);
   }
 
   // Fill a form from a JSON object of arguments (say, copied from a Claude transcript).
@@ -456,11 +482,14 @@
     const took = seconds(Date.now() - run.started);
     const title = it.tool.title;
     const dismiss = h("button", { class: "btn ghost small square", type: "button", "aria-label": `Remove this ${title} result`, title: "Remove this result" }, icon("x", 14));
-    dismiss.addEventListener("click", () => {
+    const remove = () => {
       const next = block.el.nextElementSibling || block.el.previousElementSibling;
       block.el.remove();
       (next ? next.querySelector("button") : it.runBtn).focus();
-    });
+    };
+    dismiss.addEventListener("click", remove);
+    const removeOption = { label: "Remove this result", danger: true, run: remove };
+    runOptions.set(block.el, () => ["-", removeOption]);
 
     // RE.runTool asks before a destructive tool; a "no" comes back as one of these.
     if (!reply || reply.declined || reply.cancelled || reply.needs_confirmation) {
@@ -496,11 +525,16 @@
     }
     if (entry && entry.id) {
       const show = h("button", { class: "btn ghost small", type: "button", "aria-label": `Show this ${title} result in the subject’s findings` }, "Show in findings");
-      show.addEventListener("click", () => showInFindings(run.slug, entry.id));
+      const toFindings = () => showInFindings(run.slug, entry.id);
+      show.addEventListener("click", toFindings);
       block.actions.append(show);
+      runOptions.set(block.el, () => [{ label: "Show in findings", run: toFindings }, "-", removeOption]);
     }
     block.actions.append(dismiss);
   }
+  // A finished run's right-click options (brand.js menu, wired in build): what its own buttons do. A run still going has
+  // none of its own, so it gives its tool's.
+  const runOptions = new WeakMap();
   function setStatus(block, kind, text) { block.status.className = `tl-run-status ${kind}`; block.status.textContent = text; }
 
   function parseError(result) {

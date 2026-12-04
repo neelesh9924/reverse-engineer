@@ -200,6 +200,40 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(self.subjects.thread(self.slug), [])   # the conversation is separate
         self.assertEqual(self.evidence.add(self.slug, finding())["seq"], 3)   # numbers keep rising
 
+    def test_delete_one_finding(self):
+        image = "C" * (self.evidence.BLOB_MIN + 1)
+        keep = self.evidence.add(self.slug, finding("binary_overview"))
+        gone = self.evidence.add(self.slug, finding("capture_web_screenshot", evidence={"image": image}))
+        later = self.evidence.add(self.slug, finding("list_strings"))
+        blobs = self.subjects.folder(self.slug) / "evidence-blobs"
+        self.assertEqual(len(list(blobs.glob("*.json"))), 1)
+        before = self.evidence.revision(self.slug)
+        self.assertTrue(self.evidence.delete(self.slug, gone["id"]))
+        self.assertGreater(self.evidence.revision(self.slug), before)
+        self.assertEqual([i["id"] for i in self.evidence.listing(self.slug)["items"]], [later["id"], keep["id"]])
+        self.assertEqual(list(blobs.glob("*.json")), [], "the blob only it used goes with it")
+        self.forget_memory()   # gone from the file too, not only from memory
+        self.assertEqual([i["id"] for i in self.evidence.listing(self.slug)["items"]], [later["id"], keep["id"]])
+        self.assertIsNone(self.evidence.get(self.slug, gone["id"]))
+        self.assertEqual(self.evidence.add(self.slug, finding())["seq"], 4)   # numbers keep rising
+        rev = self.evidence.revision(self.slug)
+        self.assertFalse(self.evidence.delete(self.slug, gone["id"]))
+        self.assertFalse(self.evidence.delete(self.slug, "e-000000000000"))
+        self.assertEqual(self.evidence.revision(self.slug), rev, "deleting nothing changes nothing")
+        self.subjects.remove(self.slug)
+        self.assertFalse(self.evidence.delete(self.slug, keep["id"]))
+        with self.assertRaises(self.evidence.EvidenceError):
+            self.evidence.delete("../escape", keep["id"])
+
+    def test_a_delete_that_cannot_be_written_leaves_the_finding(self):
+        entry = self.evidence.add(self.slug, finding())
+        with mock.patch.object(self.subjects, "write_text", side_effect=PermissionError("in use by another program")):
+            with self.assertRaises(self.evidence.EvidenceError):
+                self.evidence.delete(self.slug, entry["id"])
+        self.assertEqual(self.evidence.get(self.slug, entry["id"])["id"], entry["id"])
+        self.forget_memory()
+        self.assertEqual(self.evidence.listing(self.slug)["total"], 1)
+
     def test_clear_leaves_conversation(self):
         self.subjects.add_message(self.slug, "user", "keep me")
         self.evidence.add(self.slug, finding())

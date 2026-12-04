@@ -58,8 +58,8 @@ subjects (no real engine, Claude or target), captured by `py -3 dev/shots.py`.
   sortable tables (copy as CSV or JSON), code with a copy button, and line diffs for comparisons.
   REA errors show their category, whether a retry may help, and REA's suggested fix. When a
   result has more to give, a **Load more** button asks for the next page. Search and filter the
-  list, export a report (Markdown or JSON), or clear it. Findings from an earlier engine
-  session are labelled as such.
+  list, export a report (Markdown or JSON), clear it, or delete one finding from its right-click
+  options. Findings from an earlier engine session are labelled as such.
 - **Ask Claude.** A chat per subject. Claude drives REA's tools the way it would from a terminal
   (open the target, decompile, list strings, trace a feature, verify a reconstruction) and
   replies with its evidence and limits. Replies are formatted, code blocks have copy buttons,
@@ -88,6 +88,9 @@ subjects (no real engine, Claude or target), captured by `py -3 dev/shots.py`.
   ADB, Frida, …): which are present, each switched on or off, and a path for one that was not
   found. Active backends are handed to REA when an engine starts. Also the switch that lets
   Claude run state-changing tools (off by default), and the responsible-use notice.
+- **Right-click options.** A subject, a finding, a tool, a run, a debug session, an unknown or a
+  reply of Claude's lists what its own buttons do on a right-click (or the menu key, or
+  <kbd>Shift</kbd>+<kbd>F10</kbd>), any Remove or Delete last and in red.
 - **Keyboard and screen readers.** <kbd>Ctrl</kbd>+<kbd>K</kbd> searches subjects, pages, tools
   and actions; <kbd>Alt</kbd>+<kbd>N</kbd> adds a subject; <kbd>Ctrl</kbd>+<kbd>/</kbd> goes to
   the Ask box; <kbd>?</kbd> lists every shortcut. Every control has an accessible name, status

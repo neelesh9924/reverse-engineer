@@ -822,6 +822,159 @@ class PageSmokeTest(unittest.TestCase):
         self.assertEqual(said, [False, "kept", []])
         self.until("document.querySelector('#settingsPage .settings')", "Settings drawn once its values are back")
 
+    # ---- right-click options (docs/the-look.md, "Right-click options") ----
+
+    def right_click(self, target):
+        """A right-click near the top left of the element `target` (a JavaScript expression), as a mouse gives it."""
+        self.page.evaluate(f"{target}.scrollIntoView({{ block: 'center' }})")
+        self.page.pump(0.3)   # the scroll is over before the list opens: a scroll closes it
+        x, y = self.page.evaluate(f"(() => {{ const r = {target}.getBoundingClientRect();"
+                                  " return [r.left + Math.min(60, r.width / 2), r.top + Math.min(14, r.height / 2)]; })()")
+        for kind, button, buttons in (("mouseMoved", "none", 0), ("mousePressed", "right", 2), ("mouseReleased", "right", 0)):
+            self.page.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": button, "buttons": buttons,
+                                                        "clickCount": 0 if kind == "mouseMoved" else 1})
+        self.page.pump(0.2)
+
+    def menu_items(self):
+        """The open list's options: [label, in red, turned off]; [] when none is open."""
+        return self.page.evaluate("[...document.querySelectorAll('.ctx-menu .ctx-item')].map((b) =>"
+                                  " [b.textContent, b.classList.contains('danger'), b.getAttribute('aria-disabled') === 'true'])")
+
+    def options_of(self, target):
+        self.right_click(target)
+        items = self.menu_items()
+        self.assertTrue(items, f"a right-click on {target} opened no list")
+        return items
+
+    def choose(self, label):
+        self.page.evaluate(f"[...document.querySelectorAll('.ctx-menu .ctx-item')].find((b) => b.textContent === {json.dumps(label)}).click()")
+        self.until("!document.querySelector('.ctx-menu')", f"choosing {label} left the list open")
+
+    def confirm_in_dialog(self, label):
+        self.page.evaluate(f"[...{OPEN_DIALOG}.querySelectorAll('button')].find((b) => b.textContent.trim() === {json.dumps(label)}).click()")
+
+    def test_31_right_click_gives_a_things_own_options_and_delete_goes_the_studios_way(self):
+        """A right-click on a subject, a finding, a tool and a run lists what its own buttons do, in their words, Delete
+        last and in red, and each option does what its button does. Remove subject and Delete finding ask as the studio's
+        own Remove asks, and remove it the same way. The menu's nav tabs keep the browser's own menu."""
+        app = self.httpd.demo["app"]
+        self.go(app)
+        self.until("!document.getElementById('subjectPage').hidden && !document.getElementById('engineBtn').hidden",
+                   "the subject page did not open")
+        self.until("!(RE.state.job && RE.state.job.status === 'running')", "an earlier run did not end", timeout=60)
+        # a subject in the list: Open, the bar's engine button in its own words, Subject settings, the path, Remove last
+        row = f"document.querySelector('#list li[data-slug=\"{app}\"]')"
+        engine = self.page.evaluate("document.getElementById('engineBtn').textContent.trim()")
+        self.assertEqual(self.options_of(row), [["Open", False, False], [engine, False, False], ["Subject settings", False, False],
+                                                ["Copy the path", False, False], ["Remove subject", True, False]])
+        self.assertTrue(self.page.evaluate(f"{row}.classList.contains('ctx-on')"), "the subject is not marked while its list is open")
+        self.escape()
+        self.until("!document.querySelector('.ctx-menu')", "Escape did not close the list")
+        tool = self.httpd.demo["tool"]
+        self.right_click(f"document.querySelector('#list li[data-slug=\"{tool}\"]')")
+        self.choose("Open")
+        self.until(f"location.hash === {json.dumps('#' + tool)}", "Open did not open the subject")
+        self.right_click(f"document.querySelector('#list li[data-slug=\"{tool}\"]')")
+        self.choose("Subject settings")
+        self.until(f"{OPEN_DIALOG} && {OPEN_DIALOG}.querySelector('#sd-name').value === 'Updater utility'",
+                   "Subject settings did not open the subject's own dialog")
+        self.escape()
+        self.until(f"!{OPEN_DIALOG}", "Escape did not close Subject settings")
+        # the menu's nav tabs keep the browser's own menu
+        self.right_click("document.getElementById('openTools')")
+        self.assertEqual(self.menu_items(), [], "a nav tab opened a list")
+
+        # Remove subject, from a right-click: asked as the dialog's Remove asks, then gone as it goes (the target stays)
+        sample = self.tmp / "samples" / "throwaway-sample.bin"
+        sample.write_bytes(b"MZ invented bytes for a right-click check")
+        slug = self.page.evaluate(f"RE.post('/api/subjects/new', {{ kind: 'executable', name: 'Throwaway sample',"
+                                  f" path: {json.dumps(str(sample))} }}).then((r) => RE.refresh().then(() => r.slug))")
+        self.assertTrue(slug, "the throwaway subject was not added")
+        mine = f"document.querySelector('#list li[data-slug=\"{slug}\"]')"
+        self.until(mine, "the throwaway subject is not in the list")
+        self.right_click(mine)
+        self.choose("Remove subject")
+        self.until(OPEN_DIALOG, "Remove subject asked nothing")
+        asked = self.page.evaluate(f"{OPEN_DIALOG}.textContent")
+        self.assertIn("Remove Throwaway sample?", asked)
+        self.assertIn("This forgets Throwaway sample here", asked)
+        self.escape()
+        self.until(f"!{OPEN_DIALOG}", "Escape did not close the question")
+        self.page.pump(0.5)
+        self.assertTrue(self.page.evaluate(f"!!{mine}"), "a subject went without a yes")
+        self.right_click(mine)
+        self.choose("Remove subject")
+        self.until(OPEN_DIALOG, "Remove subject asked nothing the second time")
+        self.confirm_in_dialog("Remove subject")
+        self.until(f"!{mine} && !RE.state.subjects.some((s) => s.slug === {json.dumps(slug)})", "the subject was not removed")
+        self.assertFalse((self.tmp / "data" / "subjects" / slug).exists(), "its folder on this PC is still there")
+        self.assertTrue(sample.exists(), "the target file itself was touched")
+
+        # a finding: Open, then what the buttons in it do, Delete finding last
+        self.go(app)
+        self.until("document.querySelectorAll('#subjectPage:not([hidden]) .pn-card').length >= 3", "the subject's findings")
+        card = "document.querySelector('#subjectPage .pn-card')"
+        tool_name = self.page.evaluate("document.querySelector('#subjectPage .pn-card small').textContent.split(' · ')[0]")
+        items = self.options_of(card)
+        labels = [label for label, *_ in items]
+        self.assertEqual(labels[0], "Close" if self.page.evaluate(f"{card}.querySelector('.ev').open") else "Open")
+        for label in ("Run again", f"Open {tool_name} in Tools", "Copy JSON"):
+            self.assertIn(label, labels)
+        self.assertLess(labels.index("Run again"), labels.index(f"Open {tool_name} in Tools"))
+        self.assertLess(labels.index(f"Open {tool_name} in Tools"), labels.index("Copy JSON"))
+        self.assertEqual(items[-1], ["Delete finding", True, False])
+        self.assertEqual([label for label, danger, _ in items if danger], ["Delete finding"])
+        if labels[0] == "Close":
+            self.choose("Close")
+            self.until(f"!{card}.querySelector('.ev').open", "Close did not close the finding")
+            self.right_click(card)
+        self.choose("Open")
+        self.until(f"{card}.querySelector('.ev').open && {card}.querySelector('.ev-body')", "Open did not open the finding")
+        before, first = self.page.evaluate(f"[document.querySelectorAll('#subjectPage .pn-card').length, {card}.dataset.key]")
+        self.right_click(card)
+        self.choose("Run again")
+        self.until(f"document.querySelector('#subjectPage .pn-card[data-key=\"{first}\"] .ev-page')",
+                   "Run again showed no result in the finding", timeout=40)
+        self.until(f"document.querySelectorAll('#subjectPage .pn-card').length === {before + 1}", "Run again added no finding")
+        # Delete finding: asked first, then gone from the page and from this PC
+        key = self.page.evaluate(f"{card}.dataset.key")
+        total = lambda: self.page.evaluate(f"RE.api('/api/evidence?slug={app}').then((r) => r.total)")  # noqa: E731
+        had = total()
+        self.right_click(card)
+        self.choose("Delete finding")
+        self.until(OPEN_DIALOG, "Delete finding asked nothing")
+        self.assertIn("Delete this finding?", self.page.evaluate(f"{OPEN_DIALOG}.textContent"))
+        self.confirm_in_dialog("Delete finding")
+        self.until(f"!document.querySelector('#subjectPage .pn-card[data-key=\"{key}\"]')", "the finding stayed on the page")
+        self.assertEqual(total(), had - 1, "the finding is still kept")
+
+        # Claude's reply: its copy button, in its words
+        self.assertEqual(self.options_of("document.querySelector('#messages .msg.claude')"), [["Copy Claude’s reply", False, False]])
+        self.escape()
+
+        # a tool: Open and its star; once open, Run and the buttons under its form; a run: Show in findings, Remove last
+        self.go("~tools")
+        self.until("!document.getElementById('toolsPage').hidden && document.getElementById('tool-binary_overview')", "the Tools page")
+        self.clear_search()
+        self.page.evaluate("document.querySelector('#toolsPage .tl-cat[data-view=\"all\"]').click();"
+                           "{ const t = document.getElementById('tool-binary_overview'); if (t.classList.contains('open')) t.querySelector('.tl-toggle').click(); }")
+        box = "document.getElementById('tool-binary_overview')"
+        star = "Remove from favourites" if self.page.evaluate("RE.store.get('tools.favourites', []).includes('binary_overview')") else "Add to favourites"
+        self.assertEqual([label for label, *_ in self.options_of(box)], ["Open", star])
+        self.choose("Open")
+        self.until(f"{box}.classList.contains('open') && {box}.querySelector('form')", "Open did not open the tool")
+        self.assertEqual([label for label, *_ in self.options_of(box)],
+                         ["Close", "Run", star, "Reset", "Copy arguments", "Paste arguments…"])
+        runs = self.page.evaluate(f"{box}.querySelectorAll('.tl-run').length")
+        self.choose("Run")
+        self.until(f"{box}.querySelectorAll('.tl-run').length === {min(runs + 1, 5)} && "
+                   f"!{box}.querySelector('.tl-run .tl-run-status').classList.contains('running')", "Run ran nothing", timeout=40)
+        run = f"{box}.querySelector('.tl-run')"
+        self.assertEqual(self.options_of(run), [["Show in findings", False, False], ["Remove this result", True, False]])
+        self.choose("Remove this result")
+        self.until(f"{box}.querySelectorAll('.tl-run').length === {min(runs + 1, 5) - 1}", "Remove this result removed nothing")
+        self.assert_no_page_errors("using the right-click options")
+
     def test_99_no_errors_along_the_way(self):
         self.assert_no_page_errors("while using the page")
 

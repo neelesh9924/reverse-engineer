@@ -83,6 +83,10 @@
   function chip(text, kind = "", title = "") { return h("span", { class: `chip${kind ? " " + kind : ""}`, title: title || null }, text); }
   function timeEl(at) { return at ? h("time", { datetime: at, title: RE.fmt.full ? RE.fmt.full(at) : at }, RE.fmt.time(at)) : null; }
 
+  // The right-click options of each finding card and row (brand.js menu, one per view, on its root): a function giving
+  // the list, run by the same functions as the thing's own buttons.
+  const options = new WeakMap();
+
   // Rebuild `box` with `build()`, putting focus back on the same control when it was inside.
   function keepFocus(box, build, fallback) {
     const active = document.activeElement;
@@ -769,21 +773,23 @@
       const out = h("div", { class: "pn-row-out" });
       const actions = h("div", { class: "pn-row-actions" });
       const name = `${info.label} session ${shortId(s.session_id)}`;
+      let status = null, close = null;
       if (info.status && v.tools.has(info.status)) {
         const st = button("Status", { iconName: "info", act: "status", aria: `Status of the ${name}` });
-        st.addEventListener("click", () => busy(st, "Asking…", async () => {
+        status = () => busy(st, "Asking…", async () => {
           const r = await call(v, info.status, { session_id: s.session_id }, { record: false, start: false });
           if (v.disposed) return;
           const entry = r.entry || null;
           put(out, entry ? h("div", { class: "pn-inline-ev" }, RE.evidence.body(entry, { slug: v.slug })) : failNote(r, "report the session"),
             button("Hide", { cls: "btn ghost small", act: "hide", onclick: () => { put(out); st.focus(); } }));
           RE.announce(r.ok ? `Status of the ${name} is shown.` : r.message, r.ok ? "polite" : "assertive");
-        }));
+        });
+        st.addEventListener("click", status);
         actions.append(st);
       }
       if (info.close && v.tools.has(info.close)) {
         const cl = button("Close", { iconName: "power", cls: "btn small danger", act: "close", aria: `Close the ${name}` });
-        cl.addEventListener("click", async () => {
+        close = async () => {
           if (cl.getAttribute("aria-disabled") === "true") return;
           const ok = await RE.confirm({ title: `Close the ${info.label} session?`, confirmLabel: "Close session", danger: true,
             message: s.kind === "frida" ? "REA unloads its scripts and detaches from the process. A paused process it spawned is resumed. The process is not killed."
@@ -798,15 +804,19 @@
             await RE.refresh();
             reload();
           });
-        });
+        };
+        cl.addEventListener("click", close);
         actions.append(cl);
       }
+      const copyId = `Copy the ${info.label} session id`;
       const li = h("li", { class: "pn-row", "data-key": key },
         h("div", { class: "pn-row-main" },
           h("b", null, info.label), " ",
-          h("code", { title: s.session_id }, shortId(s.session_id)), " ", RE.copyButton(s.session_id, `Copy the ${info.label} session id`),
+          h("code", { title: s.session_id }, shortId(s.session_id)), " ", RE.copyButton(s.session_id, copyId),
           h("span", { class: "pn-hint" }, s.at ? [" · started ", timeEl(s.at)] : null, s.tool ? ` · by ${s.tool}` : "")),
         actions, out);
+      options.set(li, () => [status && { label: "Status", run: status }, { label: copyId, run: () => RE.copy(s.session_id) },
+        close && "-", close && { label: "Close", danger: true, run: close }]);
       return { li };
     }
     return { el: p.el, panel: p, reload, catalog() {}, update() {}, state() {} };
@@ -965,6 +975,8 @@
           try { card = RE.evidence.card(e, { slug: v.slug, session }); }
           catch (err) { console.error("A finding could not be drawn:", err); card = h("div", { class: "ev" }, h("p", { class: "pn-hint" }, `${e.tool || "A finding"} could not be shown.`)); }
           c = { li: h("li", { class: "pn-card", "data-key": key }, card), card, session };
+          options.set(c.li, () => [...RE.evidence.cardOptions(card), "-",
+            { label: "Delete finding", danger: true, disabled: claudeHere(v), run: () => deleteOne(e) }]);
           cards.set(key, c);
         }
         if (c.li !== before) {
@@ -1040,6 +1052,17 @@
       if (reply.error) { RE.toast(reply.error, { kind: "bad" }); return; }
       RE.announce("Findings cleared.");
       if (p.el.contains(document.activeElement) || document.activeElement === document.body) p.focusTarget().focus({ preventScroll: true });
+      await RE.refresh();
+    }
+
+    // One finding (from its right-click options), asked as Clear findings asks: only this PC's copy goes.
+    async function deleteOne(e) {
+      const ok = await RE.confirm({ title: "Delete this finding?", confirmLabel: "Delete finding", danger: true,
+        message: `This deletes “${e.title || e.tool || "this finding"}” from the findings kept for ${v.brief.name} on this PC. The conversation stays. REA’s own record in a running engine is not changed.` });
+      if (!ok) return;
+      const reply = await RE.post("/api/evidence/delete", { slug: v.slug, id: e.id });
+      if (reply.error) { RE.toast(reply.error, { kind: "bad" }); return; }
+      RE.announce("Finding deleted.");
       await RE.refresh();
     }
 
@@ -1153,7 +1176,12 @@
         const key = keys[i];
         const sig = JSON.stringify(u);
         let row = rows.get(key);
-        if (!row) { row = { li: h("li", { class: "pn-row pn-unk", "data-key": key }), sig: "", out: h("div", { class: "pn-row-out" }) }; rows.set(key, row); }
+        if (!row) {
+          row = { li: h("li", { class: "pn-row pn-unk", "data-key": key }), sig: "", out: h("div", { class: "pn-row-out" }), options: () => [] };
+          const mine = row;
+          options.set(row.li, () => mine.options());   // fillRow sets them, with the row's own buttons
+          rows.set(key, row);
+        }
         row.head = u;
         if (row.sig !== sig) { row.sig = sig; keepFocus(row.li, () => fillRow(row, u), () => p.focusTarget()); }
         if (list.children[i] !== row.li) {
@@ -1190,15 +1218,21 @@
         ? button("Verify", { iconName: "check", act: "verify", aria: `Verify the ${name}`, title: "Asks REA to recheck this unknown’s record and resolution against its evidence" }) : null;
       const change = v.tools.has("update_unknown") ? button("Change status", { iconName: "settings", act: "change", aria: `Change the status of the ${name}` }) : null;
       const auditOne = button("Audit with Claude", { iconName: "sparkle", act: "audit", aria: `Audit the ${name} with Claude` });
-      if (verify) verify.addEventListener("click", () => busy(verify, "Checking…", async () => {
+      const audits = v.prompts.some((x) => x.name === "audit_residual_unknowns");
+      const doVerify = () => busy(verify, "Checking…", async () => {
         const r = await call(v, "verify_unknown_resolution", { unknown_id: u.unknown_id });
         if (v.disposed) return;
         put(row.out, r.ok ? verdictView(r.value) : failNote(r, "verify it"),
           button("Hide", { cls: "btn ghost small", act: "hide-verify", onclick: () => { put(row.out); verify.focus(); } }));
         RE.announce(r.ok ? verdictText(r.value) : r.message, r.ok ? "polite" : "assertive");
-      }));
-      if (change) change.addEventListener("click", () => changeDialog(row));
-      auditOne.addEventListener("click", () => audit(u.unknown_id));
+      });
+      const doChange = () => changeDialog(row);
+      const doAudit = () => audit(u.unknown_id);
+      if (verify) verify.addEventListener("click", doVerify);
+      if (change) change.addEventListener("click", doChange);
+      auditOne.addEventListener("click", doAudit);
+      row.options = () => [verify && { label: "Verify", run: doVerify }, change && { label: "Change status", run: doChange },
+        audits && { label: "Audit with Claude", run: doAudit }];
       put(row.li,
         h("div", { class: "pn-row-main" },
           h("p", { class: "pn-unk-q" }, u.question || "(no question text)"),
@@ -1212,7 +1246,7 @@
           evidenceChips(u.supporting_evidence_ids, "Supported by"),
           evidenceChips(u.contradicting_evidence_ids, "Contradicted by"),
           res ? h("p", { class: "pn-hint" }, h("b", null, `Resolution: ${res.disposition || "set"}. `), res.rationale || "") : null),
-        h("div", { class: "pn-row-actions" }, verify, change, v.prompts.some((x) => x.name === "audit_residual_unknowns") ? auditOne : null),
+        h("div", { class: "pn-row-actions" }, verify, change, audits ? auditOne : null),
         row.out);
     }
 
@@ -1577,6 +1611,9 @@
       reset.addEventListener("click", () => {
         apply("reset");
       });
+      const off = (b) => b.getAttribute("aria-disabled") === "true";
+      options.set(li, () => [{ label: "Set", disabled: off(set), run: () => apply("set") },
+        !reset.hidden && { label: "Reset", disabled: off(reset), run: () => apply("reset") }]);
       keep.addEventListener("change", async () => {
         if (keep.checked) {
           const parsed = parse();
@@ -1742,6 +1779,7 @@
     // Panels that need REA's catalogue stay hidden until it is read.
     for (const s of [v.session, v.unknowns, v.analysis, v.bundles]) show(s.el, false);
     v.root = h("div", { class: "pn-root" }, v.sections.map((s) => s.el));
+    if (RE.brand) RE.brand.menu(v.root, ".pn-card, .pn-row", (el) => (options.has(el) ? options.get(el)() : []));
     put(container, v.root);
 
     async function loadCatalog() {

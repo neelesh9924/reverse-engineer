@@ -131,6 +131,23 @@
     show($("listEmpty"), !state.subjects.length);
   }
 
+  // A subject's right-click options in the list: what its own buttons do (the bar's engine button, Subject settings, the
+  // dialog's copy and Remove subject), in their words and by the same functions.
+  function subjectOptions(li) {
+    const s = state.subjects.find((x) => x.slug === li.dataset.slug);
+    if (!s) return [];
+    const engine = engineAction(s);
+    const where = isWeb(s) ? s.url : s.path;
+    return [
+      { label: "Open", run: () => go(enc(s.slug)) },
+      { label: engine.label, disabled: !!engine.why, run: () => toggleEngine(s) },
+      { label: "Subject settings", run: () => openSubjectDialog(s) },
+      where && { label: isWeb(s) ? "Copy the address" : "Copy the path", run: () => RE.copy(where) },
+      "-",
+      { label: "Remove subject", danger: true, run: () => removeSubject(s) },
+    ];
+  }
+
   function renderSideFoot() {
     const known = !!state.checks && !state.checks.checking;
     show($("setupFoot"), known && RE.setupMissing(setupItems()).length > 0);
@@ -201,20 +218,32 @@
         c.kind === "busy" ? h("i", { class: "pulse", "aria-hidden": "true" }) : c.kind === "ok" ? h("i", { class: "dot ok", "aria-hidden": "true" }) : c.kind === "bad" ? icon("alert", 13) : null,
         c.text)));
     }
-    renderEngineButton(s, engine, web);
+    renderEngineButton(s);
   }
 
-  // One button that starts or closes this subject's engine (and browser, for a website).
-  function renderEngineButton(s, engine, web) {
-    const btn = $("engineBtn");
+  // What a subject's one engine button says and does now: start or close its engine (and browser, for a website), or
+  // why not. The bar's button and the subject's right-click options both read it, and both press toggleEngine.
+  function engineAction(s) {
+    const engine = engineState(s);
+    const web = isWeb(s) ? webState(s) : null;
     const starting = engine === "starting" || web === "starting";
     const running = engine === "running" || web === "running";
-    const claudeHere = workingOn(s.slug);
     let label, iconName, why = "";
     if (starting) { label = "Starting…"; iconName = "refresh"; why = "REA is starting for this subject."; }
     else if (running) { label = isWeb(s) ? "Close browser and engine" : "Close engine"; iconName = "power"; }
     else { label = isWeb(s) ? "Start browser and engine" : "Start engine"; iconName = "play"; }
-    if (running && claudeHere) why = "Claude is using the engine. Stop Claude first.";
+    if (running && workingOn(s.slug)) why = "Claude is using the engine. Stop Claude first.";
+    return { label, iconName, why, starting, running };
+  }
+  function toggleEngine(s) {
+    const { why, running } = engineAction(s);
+    if (why) { RE.announce(why, "assertive"); return; }
+    if (running) closeEngine(s.slug, "all"); else openEngine(s.slug);
+  }
+
+  function renderEngineButton(s) {
+    const btn = $("engineBtn");
+    const { label, iconName, why, starting, running } = engineAction(s);
     const key = `${label}|${iconName}`;
     if (btn.dataset.key !== key) { btn.dataset.key = key; put(btn, icon(iconName, 14), h("span", null, label)); }
     setAttr(btn, "aria-disabled", starting || !!why ? "true" : null);
@@ -641,6 +670,7 @@
     }
     return h("p", { class: "plain" }, text || "");
   }
+  const replyCopy = new WeakMap();   // a reply -> what its copy button does, for its right-click option
   function messageEl(m) {
     if (m.role === "user") {
       const prompt = m.prompt && m.prompt.name ? h("div", { class: "msg-prompt" }, icon("flow", 13),
@@ -659,11 +689,13 @@
           h("div", { class: "msg-text" }, m.text), stepsEl(m.steps), meta));
     }
     const copy = m.text ? RE.copyButton(() => m.text, "Copy Claude’s reply") : null;
-    return h("article", { class: "msg claude", "aria-label": "Claude" },
+    const node = h("article", { class: "msg claude", "aria-label": "Claude" },
       h("div", { class: "msg-head" }, h("span", { class: "avatar" }, icon("sparkle", 13)), h("span", { class: "who" }, "Claude"), timeEl(m.at),
         h("span", { class: "grow" }), copy),
       m.text ? h("div", { class: "msg-text md" }, markdown(m.text)) : null,
       stepsEl(m.steps), meta);
+    if (copy) replyCopy.set(node, () => RE.copy(m.text, copy));
+    return node;
   }
   // A sent question's files: each a chip that opens a picture or a PDF and downloads anything else.
   function sentFiles(files) {
@@ -1224,8 +1256,21 @@
   }
 
   // ---------- one subject: rename, remove ----------
-  function openSubjectDialog() {
-    const s = RE.current();
+  // Remove a subject, asked first: the dialog's Remove subject and its right-click options both come here.
+  async function removeSubject(s, done) {
+    const ok = await RE.confirm({ title: `Remove ${s.name}?`, danger: true, confirmLabel: "Remove subject",
+      message: `This forgets ${s.name} here: its conversation, its findings, its work folder (REA’s outputs and exports)${isWeb(s) ? " and its browser profile" : ""}. The ${isWeb(s) ? "website" : "target file"} itself is not touched.` });
+    if (!ok) return;
+    const reply = await RE.post("/api/remove", { slug: s.slug });
+    if (reply.error) { RE.toast(reply.error, { kind: "bad" }); return; }
+    if (RE.store.get("lastSlug", null) === s.slug) RE.store.set("lastSlug", undefined);
+    if (done) done();
+    RE.toast(`Removed ${s.name}.`, { kind: "ok" });
+    await RE.refresh();
+    rescueFocus();
+  }
+
+  function openSubjectDialog(s) {
     if (!s) return;
     const name = h("input", { class: "input", type: "text", value: s.name, maxlength: 120, autocomplete: "off" });
     const nameF = field({ id: "sd-name", label: "Name", control: name });
@@ -1252,18 +1297,7 @@
     });
     name.addEventListener("input", () => nameF.error(""));
     const remove = h("button", { class: "btn danger", type: "button" }, icon("trash", 14), h("span", null, "Remove subject"));
-    remove.addEventListener("click", async () => {
-      const ok = await RE.confirm({ title: `Remove ${s.name}?`, danger: true, confirmLabel: "Remove subject",
-        message: `This forgets ${s.name} here: its conversation, its findings, its work folder (REA’s outputs and exports)${isWeb(s) ? " and its browser profile" : ""}. The ${isWeb(s) ? "website" : "target file"} itself is not touched.` });
-      if (!ok) return;
-      const reply = await RE.post("/api/remove", { slug: s.slug });
-      if (reply.error) { RE.toast(reply.error, { kind: "bad" }); return; }
-      if (RE.store.get("lastSlug", null) === s.slug) RE.store.set("lastSlug", undefined);
-      d.close();
-      RE.toast(`Removed ${s.name}.`, { kind: "ok" });
-      await RE.refresh();
-      rescueFocus();
-    });
+    remove.addEventListener("click", () => removeSubject(s, () => d.close()));
     const danger = h("div", { class: "danger-zone" },
       h("div", null, h("b", null, "Remove this subject"),
         h("p", null, "Forgets its conversation, findings and work folder on this PC. The target itself is left as it is.")), remove);
@@ -1310,6 +1344,7 @@
     ["Alt+N", "New subject"],
     ["Ctrl+/", "Ask Claude about the open subject"],
     ["Alt+↑ / Alt+↓", "Previous or next subject"],
+    ["Shift+F10", "The options a right-click gives, for the subject, finding, tool or row in focus"],
     ["Enter", "Send your question (in the Ask box)"],
     ["Shift+Enter", "New line (in the Ask box)"],
     ["↑", "Bring back your last question (in an empty Ask box)"],
@@ -1368,13 +1403,10 @@
   $("setupFoot").addEventListener("click", () => go("~settings"));
   $("openPalette").addEventListener("click", () => RE.palette && RE.palette.open());
   $("shortcutsBtn").addEventListener("click", showShortcuts);
-  $("subjectSettings").addEventListener("click", openSubjectDialog);
+  $("subjectSettings").addEventListener("click", () => openSubjectDialog(RE.current()));
   $("engineBtn").addEventListener("click", () => {
     const s = RE.current();
-    const btn = $("engineBtn");
-    if (!s) return;
-    if (btn.getAttribute("aria-disabled") === "true") { RE.announce(btn.title || "Not now.", "assertive"); return; }
-    if (btn.dataset.action === "close") closeEngine(s.slug, "all"); else openEngine(s.slug);
+    if (s) toggleEngine(s);
   });
   $("showAssist").addEventListener("click", () => toggleAssist(true));
   $("hideAssist").addEventListener("click", () => toggleAssist(false));
@@ -1431,6 +1463,16 @@
   Promise.all([attachIn, brandIn]).finally(() => {
     for (const [id, name] of [["newSubject", "found"], ["openTools", "tools"], ["openSettings", "settings"]]) {
       $(id).prepend(h("span", { class: "nav-mark", "aria-hidden": "true" }, art(name)));
+    }
+    // Right-click options (brand.js menu) on a subject in the list, a reply of Claude's, and a file waiting to be sent
+    // (its × is attach.js's own remove, given its place among the chips).
+    if (RE.brand) {
+      RE.brand.menu($("list"), "li[data-slug]", subjectOptions);
+      RE.brand.menu($("messages"), ".msg.claude", (el) => (replyCopy.has(el) ? [{ label: "Copy Claude’s reply", run: replyCopy.get(el) }] : []));
+      RE.brand.menu($("askFiles"), ".att-chip", (el) => (att ? [{ label: "Remove", danger: true, run: () => {
+        const at = [...$("askFiles").querySelectorAll(".att-chip")].indexOf(el);
+        if (at >= 0) att.remove(at);
+      } }] : []));
     }
     put($("assistMark"), art("chat"));
     put($("emptyMark"), art("subject", "floats"));

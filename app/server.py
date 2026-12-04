@@ -912,6 +912,8 @@ class Handler(BaseHTTPRequestHandler):
             error = assistant.clear(slug)
         elif path == "/api/evidence/clear":
             return self._json(self._clear_evidence(slug))
+        elif path == "/api/evidence/delete":
+            return self._json(self._delete_evidence(slug, body.get("id")))
         elif path == "/api/tool/run":
             return self._json(self._run_tool(slug, body))
         elif path == "/api/tool/cancel":
@@ -1075,6 +1077,28 @@ class Handler(BaseHTTPRequestHandler):
             evidence.clear(slug)
         except (evidence.EvidenceError, OSError) as exc:
             return {"error": f"The findings could not be cleared: {exc}"}
+        self.studio.assistant.bump()
+        return {"ok": True}
+
+    def _delete_evidence(self, slug, entry_id):
+        """One finding (its right-click Delete). Refused while the Debug sessions panel, worked out from the findings,
+        would come out differently without it: the panel keeps telling the truth about the running engine."""
+        if not subjects.exists(slug):
+            return {"error": "That subject is no longer there."}
+        if not isinstance(entry_id, str) or not entry_id:
+            return {"error": "That finding is no longer there."}
+        try:
+            engine = self.studio.engines.engine_for(slug)
+            if engine is not None:
+                items = list(reversed(evidence.listing(slug, limit=evidence.MAX_KEPT)["items"]))
+                current = getattr(engine, "session", "")
+                if open_sessions([e for e in items if e.get("id") != entry_id], current) != open_sessions(items, current):
+                    return {"error": "The Debug sessions panel is worked out from this finding while the engine runs. "
+                                     "Close that session first, or delete this once the engine is closed."}
+            if not evidence.delete(slug, entry_id):
+                return {"error": "That finding is no longer there."}
+        except (evidence.EvidenceError, OSError) as exc:
+            return {"error": str(exc)}
         self.studio.assistant.bump()
         return {"ok": True}
 

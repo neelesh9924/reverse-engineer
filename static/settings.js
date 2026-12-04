@@ -10,6 +10,8 @@ window.studioSettings = (() => {
   let shown = "";
   let backendRows = null;   // id -> { dot, found, chip } for status-only updates
   let setupRows = null;     // Map of id -> the row RE.drawSetup keeps
+  const keptStops = new WeakMap();   // a kept analysis setting's row -> its Stop keeping, for its right-click option
+  let menuOn = null;        // the page the right-click options were wired on (once: render runs on every visit)
   const RE = () => window.RE || {};
   const announce = (text, how) => { if (RE().announce) RE().announce(text, how); };
 
@@ -475,7 +477,7 @@ window.studioSettings = (() => {
     const list = ui.h("ul", { class: "set-kept" }, names.map((name) => {
       const value = kept[name];
       const drop = ui.h("button", { class: "btn small", type: "button", "data-name": name, "aria-label": `Stop keeping ${name}` }, "Stop keeping");
-      drop.addEventListener("click", () => act(drop, async () => {
+      const stop = () => act(drop, async () => {
         const next = { ...kept };
         delete next[name];
         const reply = await ui.post("/api/settings", { values: { analysis_settings: next } });
@@ -492,8 +494,11 @@ window.studioSettings = (() => {
         const buttons = boxes.analysis.querySelectorAll("button[data-name]");
         const target = buttons[Math.min(at, buttons.length - 1)];
         if (target) target.focus();
-      }));
-      return ui.h("li", null, ui.h("code", null, name), ui.h("span", null, " = ", ui.h("b", null, value === null ? "REA’s default" : String(value))), ui.h("span", { class: "grow" }), drop);
+      });
+      drop.addEventListener("click", stop);
+      const li = ui.h("li", null, ui.h("code", null, name), ui.h("span", null, " = ", ui.h("b", null, value === null ? "REA’s default" : String(value))), ui.h("span", { class: "grow" }), drop);
+      keptStops.set(li, stop);
+      return li;
     }));
     ui.put(boxes.analysis, list, out);
   }
@@ -526,6 +531,10 @@ window.studioSettings = (() => {
 
   async function render(helpers, container, extra) {
     ui = helpers; boxes = {}; shown = ""; backendRows = null; setupRows = null; foundFields = {};
+    if (RE().brand && menuOn !== container) {
+      menuOn = container;
+      RE().brand.menu(container, ".set-kept li", (li) => (keptStops.has(li) ? [{ label: "Stop keeping", danger: true, run: keptStops.get(li) }] : []));
+    }
     ui.put(container, ui.h("p", { class: "lede" }, "Loading…"));
     const info = await ui.get("/api/settings");
     if (!info || info.error || !info.settings) {
