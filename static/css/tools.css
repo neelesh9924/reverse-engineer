@@ -57,9 +57,15 @@
 .tl-picker { width: auto; min-width: 200px; max-width: 360px; }
 .tl-subject-state { flex: 1 1 280px; min-width: 0; font-size: 12.5px; color: var(--text-3); }
 .tl-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 20px; align-items: start; }
-/* the side stays in view: the window less the bar, its teeth's room and the page's own padding */
-.tl-side { position: sticky; top: 0; display: grid; gap: 14px; max-height: calc(100vh - var(--topbar-h) - 54px); min-height: 0;
+/* the side stays in view: the window less the page's top, its teeth's room and the page's own padding. The top is tall
+   and folds as the page scrolls (app.css: from 184 px to at most 112 px, a wide window's title), so the side's room grows
+   with it, on the same scroll */
+.tl-side { position: sticky; top: 0; display: grid; gap: 14px; max-height: calc(100vh - 184px - 54px); min-height: 0;
   overflow: hidden auto; padding: 2px 4px 8px 2px; }
+@supports (animation-timeline: scroll()) {
+  @media (min-width: 1181px) { .tl-side { animation: side-fold linear both; animation-timeline: --page; animation-range: 0 140px; } }
+}
+@keyframes side-fold { to { max-height: calc(100vh - 112px - 54px); } }
 .tl-search { position: relative; display: flex; align-items: center; }
 .tl-search > .icon { position: absolute; left: 10px; color: var(--text-3); pointer-events: none; }
 .tl-search-input { padding-left: 32px; padding-right: 34px; }

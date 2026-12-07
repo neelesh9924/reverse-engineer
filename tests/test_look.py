@@ -2,9 +2,10 @@
 its files and asked of its server, so it runs wherever the tests do (no browser): the page names its studio and loads
 the shared look first; the page's own styles leave every shared colour to it, and the colours that are the studio's own
 read on the grounds they sit on; every sticker the page asks for is in static/art, and every one there is used; a
-sticker keeps to its band; no decorative motion runs on past five seconds (WCAG 2.2.2): only the busy pulse and spin, a
-status, run as long as their work, and motion the reader drives with the scroll is the reader's own; the fonts come with
-their licence; and the server sends the stickers, the fonts and the look's script as what they are."""
+sticker keeps to its band; the Tools page and Settings share one tall top; no decorative motion runs on past five
+seconds (WCAG 2.2.2): only the busy pulse and spin, a status, run as long as their work, and motion the reader drives
+with the scroll is the reader's own; the fonts come with their licence; and the server sends the stickers, the fonts
+and the look's script as what they are."""
 import re
 import tempfile
 import unittest
@@ -160,6 +161,15 @@ class LookFilesTest(unittest.TestCase):
         self.assertRegex(place, r"(?<![-\w])bottom:\s*\d")
         self.assertIn("pointer-events: none", place)
         self.assertIn("max-height: 100%", dict(rules(self.app, lambda s: s == ".top-art .sticker"))[".top-art .sticker"])
+
+    def test_the_tools_page_and_settings_open_with_one_tall_top(self):
+        """Every page opens with a band of the studio's colour, its own sticker inside (docs/the-look.md). A subject's bar
+        is compact, as a workspace's is; the Tools page and Settings, pages of their own, share one tall top: every rule
+        that shapes Settings' top (its bar, its title, its sticker's place, its fold, a phone's) names the Tools page in
+        the same selector, so the two never drift apart."""
+        tops = rules(self.app, lambda s: "on-settings" in s and re.search(r"topbar|titles|top-art|title-mark", s))
+        self.assertGreaterEqual(len(tops), 10)
+        self.assertEqual([s for s, _ in tops if "on-tools" not in s], [])
 
     def test_no_decorative_motion_runs_on_past_five_seconds(self):
         too_long = []

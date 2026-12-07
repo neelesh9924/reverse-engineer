@@ -346,25 +346,25 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 
 /* ───────────── the bar's pieces on Reverse Engineer's page (brand.css, docs/the-look.md) ─────────────
    The top bar is a flood of the studio's amber with a gear's teeth under it. A subject's bar is compact, as a workspace's
-   is (the Tools page's too): its status chips keep their own colours, ringed white, and its sticker is the subject's kind,
-   or two gears turning while its engine runs. Settings' top is tall, its title large over a hand's stroke, its sticker
-   large. A sticker's place is inside its band, clear of the teeth and above their layer; the sticker keeps its width (a
-   moment flies to it) and its drawing fits the place whole, so it shrinks with a top that folds. */
+   is: its status chips keep their own colours, ringed white, and its sticker is the subject's kind, or two gears turning
+   while its engine runs. The Tools page's and Settings' tops are tall, the page's title large over a hand's stroke, its
+   sticker large. A sticker's place is inside its band, clear of the teeth and above their layer; the sticker keeps its
+   width (a moment flies to it) and its drawing fits the place whole, so it shrinks with a top that folds. */
 .topbar .status .chip { box-shadow: 0 0 0 2px rgb(255 255 255 / .85); }
 .top-art { position: absolute; z-index: 4; right: 22px; top: 8px; bottom: 12px; display: flex; align-items: center; pointer-events: none; }
 .top-art .sticker { --size: 76px; --tilt: 7deg; max-height: 100%; object-fit: contain; object-position: 100% 50%; }
-.app.on-settings .topbar { min-height: 184px; align-items: flex-start; align-content: flex-start; padding: 26px 208px 28px 28px; }
-.app.on-settings .titles h1 { font-size: clamp(30px, 1.5vw + 18px, 46px); letter-spacing: -.034em; }
-.app.on-settings .titles h1::after { content: ""; display: block; width: 72px; height: 10px; margin-top: 6px; background: var(--seal);
+.app:is(.on-tools, .on-settings) .topbar { min-height: 184px; align-items: flex-start; align-content: flex-start; padding: 26px 208px 28px 28px; }
+.app:is(.on-tools, .on-settings) .titles h1 { font-size: clamp(30px, 1.5vw + 18px, 46px); letter-spacing: -.034em; }
+.app:is(.on-tools, .on-settings) .titles h1::after { content: ""; display: block; width: 72px; height: 10px; margin-top: 6px; background: var(--seal);
   -webkit-mask: var(--swoosh) no-repeat 0 0 / 100% 100%; mask: var(--swoosh) no-repeat 0 0 / 100% 100%; animation: draw .8s var(--ease) .15s both; }
-.app.on-settings .top-art { top: 20px; bottom: 16px; right: 28px; align-items: flex-end; }
-.app.on-settings .top-art .sticker { --size: clamp(118px, 5vw + 50px, 164px); }
-/* ...which folds as Settings scrolls under it (the page's own scroll, where its pane scrolls): the top grows short and
+.app:is(.on-tools, .on-settings) .top-art { top: 20px; bottom: 16px; right: 28px; align-items: flex-end; }
+.app:is(.on-tools, .on-settings) .top-art .sticker { --size: clamp(118px, 5vw + 50px, 164px); }
+/* ...which folds as the page scrolls under it (the page's own scroll, where its pane scrolls): the top grows short and
    the sticker shrinks with it */
 @supports (animation-timeline: scroll()) {
   .main { timeline-scope: --page; }
   .page:not([hidden]) { scroll-timeline: --page block; }
-  .app.on-settings .topbar { animation: top-fold linear both; animation-timeline: --page; animation-range: 0 140px; }
+  .app:is(.on-tools, .on-settings) .topbar { animation: top-fold linear both; animation-timeline: --page; animation-range: 0 140px; }
 }
 @keyframes top-fold { to { min-height: 96px; padding-top: 16px; padding-bottom: 22px; } }
 /* Settings, wide: its panels in two columns, each under the one before it (no gap beside a long one), so the window
@@ -400,19 +400,19 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* a phone: a subject's and the Tools page's bar without its sticker (the kind's icon beside the title says it);
-   Settings' top keeps its own, smaller, and the empty page's sticker is smaller too */
+/* a phone: a subject's bar without its sticker (the kind's icon beside the title says it); the Tools page's and
+   Settings' tops keep their own, smaller, and the empty page's sticker is smaller too */
 @media (max-width: 1100px) {
-  .app.on-settings .topbar { padding-left: 16px; }
+  .app:is(.on-tools, .on-settings) .topbar { padding-left: 16px; }
   .app.on-empty .page { padding: 0 0 40px; }
 }
 @media (max-width: 760px) {
-  .app:not(.on-settings) .topbar { padding-right: 16px; }
-  .app:not(.on-settings) .top-art { display: none; }
-  .app:not(.on-settings) .title-mark { display: grid; }
-  .app.on-settings .topbar { min-height: 0; padding-right: 116px; }
-  .app.on-settings .top-art { top: 14px; bottom: 14px; right: 16px; }
-  .app.on-settings .top-art .sticker { --size: 92px; }
+  .app:not(.on-tools, .on-settings) .topbar { padding-right: 16px; }
+  .app:not(.on-tools, .on-settings) .top-art { display: none; }
+  .app:not(.on-tools, .on-settings) .title-mark { display: grid; }
+  .app:is(.on-tools, .on-settings) .topbar { min-height: 0; padding-right: 116px; }
+  .app:is(.on-tools, .on-settings) .top-art { top: 14px; bottom: 14px; right: 16px; }
+  .app:is(.on-tools, .on-settings) .top-art .sticker { --size: 92px; }
   .welcome-top { padding: 32px 18px 36px; }
   .empty-mark .sticker { --size: 128px; }
 }

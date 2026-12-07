@@ -10,8 +10,9 @@ page from the palette, toggles the theme, runs a tool from the Tools page, asks 
 stand-in) and gets an answer, and checks a 400px-wide window never scrolls sideways.
 
 Then the studios' shared look (docs/the-look.md): every sticker keeps to its band at every width the layout changes at,
-measured by its box and by its pixels; an engine started before your eyes sends its gears to the bar; and the look is
-drawn (the stickers, the bar's amber and its teeth, the menu's ground, the display face, nothing moving on and on).
+measured by its box and by its pixels; an engine started before your eyes sends its gears to the bar; the look is
+drawn (the stickers, the bar's amber and its teeth, the menu's ground, the display face, nothing moving on and on); and
+the Tools page opens with the tall top Settings has, its side in view as the top folds.
 
 Skipped when no Chrome or Edge is found, or when REVERSE_ENGINEER_SKIP_UI=1 (as CI sets).
 """
@@ -825,11 +826,19 @@ class PageSmokeTest(unittest.TestCase):
     # ---- right-click options (docs/the-look.md, "Right-click options") ----
 
     def right_click(self, target):
-        """A right-click near the top left of the element `target` (a JavaScript expression), as a mouse gives it."""
-        self.page.evaluate(f"{target}.scrollIntoView({{ block: 'center' }})")
+        """A right-click near the top left of the element `target` (a JavaScript expression), as a mouse gives it: the
+        element is scrolled to the top of what scrolls it, and clicked where it shows (a tool open with its results can
+        be taller than the window, and what scrolls it ends under the page's top)."""
+        self.page.evaluate(f"{target}.scrollIntoView({{ block: 'start' }})")
         self.page.pump(0.3)   # the scroll is over before the list opens: a scroll closes it
-        x, y = self.page.evaluate(f"(() => {{ const r = {target}.getBoundingClientRect();"
-                                  " return [r.left + Math.min(60, r.width / 2), r.top + Math.min(14, r.height / 2)]; })()")
+        x, y = self.page.evaluate(f"""(() => {{ const el = {target}; const r = el.getBoundingClientRect();
+          let box = {{ left: Math.max(r.left, 0), top: Math.max(r.top, 0), right: Math.min(r.right, innerWidth), bottom: Math.min(r.bottom, innerHeight) }};
+          for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) {{
+            if (getComputedStyle(n).overflow === 'visible') continue;
+            const c = n.getBoundingClientRect();
+            box = {{ left: Math.max(box.left, c.left), top: Math.max(box.top, c.top), right: Math.min(box.right, c.right), bottom: Math.min(box.bottom, c.bottom) }};
+          }}
+          return [box.left + Math.min(60, (box.right - box.left) / 2), box.top + Math.min(14, (box.bottom - box.top) / 2)]; }})()""")
         for kind, button, buttons in (("mouseMoved", "none", 0), ("mousePressed", "right", 2), ("mouseReleased", "right", 0)):
             self.page.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": button, "buttons": buttons,
                                                         "clickCount": 0 if kind == "mouseMoved" else 1})
@@ -974,6 +983,64 @@ class PageSmokeTest(unittest.TestCase):
         self.choose("Remove this result")
         self.until(f"{box}.querySelectorAll('.tl-run').length === {min(runs + 1, 5) - 1}", "Remove this result removed nothing")
         self.assert_no_page_errors("using the right-click options")
+
+    # ---- the Tools page's top (docs/the-look.md) ----
+
+    def test_32_the_tools_page_opens_with_the_tall_top_settings_has(self):
+        """Every page opens with a band of the studio's colour, its own sticker inside (docs/the-look.md). A subject's bar
+        is compact, as a workspace's is; the Tools page, a page of its own, opens with the tall top Settings has (its
+        title large over a hand's stroke, its sticker large, a phone's sticker kept) at every width the layout changes
+        at. The top folds as the page scrolls, and the tools' side, held in view as the list scrolls, stays wholly in
+        view under it at every point of the fold, on a window short enough that the side scrolls on its own."""
+        top = """(() => { const h1 = document.getElementById('title'), art = document.querySelector('#topArt img');
+          return { height: Math.round(document.getElementById('top').getBoundingClientRect().height),
+                   title: getComputedStyle(h1).fontSize, stroke: getComputedStyle(h1, '::after').content !== 'none',
+                   art: art && art.getClientRects().length ? art.offsetWidth : 0 }; })()"""   # its size, not its tilted box
+        side = """(() => { const page = document.getElementById('toolsPage'), side = page.querySelector('.tl-side');
+          const p = page.getBoundingClientRect(), s = side.getBoundingClientRect();
+          return { top: document.getElementById('top').getBoundingClientRect().height, held: Math.abs(s.top - p.top
+                   - parseFloat(getComputedStyle(page).paddingTop)) <= 1, below: s.bottom - p.bottom,
+                   tight: side.scrollHeight > p.bottom - s.top }; })()"""
+        seen, tops, held, cut, tight = {}, [], [], [], False
+        try:
+            for width, height in LOOK_SIZES:
+                self.size(width, height)
+                for view, ready in (("~settings", "#settingsPage .settings"), ("~tools", "#toolsPage .tl-tool")):
+                    self.go(view)
+                    self.until(f"!!document.querySelector({json.dumps(ready)}) && document.querySelector('#topArt img')"
+                               " && document.querySelector('#topArt img').complete", f"{view} at {width} px")
+                    self.page.evaluate(f"({SCROLL})(0)")
+                    self.page.pump(0.4)
+                    self.page.evaluate(f"({SETTLE})()")
+                    self.page.pump(0.2)
+                    seen[view, width] = self.page.evaluate(top)
+            # the fold, where the page scrolls in its own pane and the side is held (from 1181 px), on a window a little
+            # shorter than the side needs under the folded top
+            self.size(1440, 900)
+            self.page.pump(0.4)
+            self.size(1440, self.page.evaluate("document.querySelector('#toolsPage .tl-side').scrollHeight") + 120)
+            for by in (0, 40, 70, 90, 110, 130, 140, 200, 400):
+                self.page.evaluate(f"document.getElementById('toolsPage').scrollTop = {by}")
+                self.page.pump(0.3)
+                now = self.page.evaluate(side)
+                tops.append(now["top"])
+                if now["held"]:
+                    held.append(by)
+                    tight = tight or now["tight"]
+                    if now["below"] > 0.5:
+                        cut.append(f"scrolled {by} px: the side ends {now['below']:.0f} px below the window")
+        finally:
+            self.page.evaluate(f"({SCROLL})(0)")
+            self.size(self.browser.width, self.browser.height)
+        differ = {width: [seen["~tools", width], seen["~settings", width]] for width, _ in LOOK_SIZES
+                  if seen["~tools", width] != seen["~settings", width]}
+        self.assertEqual(differ, {}, "the Tools page's top is not Settings' (its height, title, stroke and sticker; Tools first)")
+        self.assertEqual([width for width, _ in LOOK_SIZES if not seen["~tools", width]["art"]], [], "the Tools page's top has no sticker")
+        self.assertEqual([width for width, _ in LOOK_SIZES if width > 760 and seen["~tools", width]["height"] < 150], [],
+                         "the Tools page's top is not tall")
+        self.assertLess(tops[-1], tops[0], "the Tools page's top did not fold as the page scrolled")
+        self.assertEqual(cut, [])
+        self.assertTrue(held and tight, f"the side was never held with less room than it needs (held at {held})")
 
     def test_99_no_errors_along_the_way(self):
         self.assert_no_page_errors("while using the page")
