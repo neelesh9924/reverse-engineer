@@ -157,3 +157,31 @@ class LaunchTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowTest(unittest.TestCase):
+    """The launcher's windows open maximised, the studio's own and the cannot-start one (the owner's word, 8 Dec 2026:
+    "all studios to open in maximised windows always!"; the studio's window had a fixed 1440 x 920)."""
+
+    def test_the_studio_window_opens_maximised(self):
+        from unittest import mock
+
+        started = []
+        with mock.patch.object(launch.subprocess, "Popen", lambda args, **kw: started.append(args)):
+            launch.open_window("C:/chrome/chrome.exe", "http://127.0.0.1:1/auth?token=t")
+        [args] = started
+        self.assertIn("--start-maximized", args)
+        self.assertFalse([a for a in args if a.startswith("--window-size")], "no size forced on it")
+
+    def test_the_cannot_start_window_opens_maximised(self):
+        from unittest import mock
+
+        started = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(launch, "DATA", Path(tmp)), mock.patch.object(launch, "LOG", Path(tmp) / "studio.log"), \
+                mock.patch.object(launch, "log", lambda *a, **k: None), \
+                mock.patch.object(launch.subprocess, "Popen", lambda args, **kw: started.append(args)):
+            launch.fail(["Port 8780 is in use."], "C:/chrome/chrome.exe")
+        [args] = started
+        self.assertIn("--start-maximized", args)
+        self.assertFalse([a for a in args if a.startswith("--window-size")], "no size forced on it")

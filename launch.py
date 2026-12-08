@@ -242,7 +242,7 @@ def open_window(browser, url):
         import ctypes
 
         ctypes.WinDLL("user32").AllowSetForegroundWindow(-1)
-    return subprocess.Popen([browser, f"--app={url}", f"--user-data-dir={PROFILE}", "--window-size=1440,920",
+    return subprocess.Popen([browser, f"--app={url}", f"--user-data-dir={PROFILE}", "--start-maximized",
                              "--no-first-run", "--no-default-browser-check"], cwd=str(ROOT))
 
 
@@ -284,7 +284,7 @@ def fail(reasons, browser=""):
         page.write_text(f"<!doctype html><meta charset='utf-8'><title>{NAME} cannot start</title>"
                         f"<body style='font:15px system-ui;max-width:640px;margin:48px auto;padding:0 24px'>"
                         f"<h1>{NAME} cannot start</h1>{items}<p>See {html.escape(str(LOG))}.</p>", encoding="utf-8")
-        subprocess.Popen([browser, f"--app={page.as_uri()}", f"--user-data-dir={PROFILE}",
+        subprocess.Popen([browser, f"--app={page.as_uri()}", f"--user-data-dir={PROFILE}", "--start-maximized",
                           "--no-first-run", "--no-default-browser-check"])
     elif os.name == "nt":
         import ctypes
