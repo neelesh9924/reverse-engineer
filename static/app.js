@@ -1,7 +1,7 @@
-// The shell: shared state, polling, routing, sidebar, top bar, the empty page with its setup
-// checklist, the Ask Claude panel, the subject dialogs and the shortcuts. It renders in place:
-// a poll updates text and attributes on existing nodes and never rebuilds an element that has
-// focus. The subject page, the Tools page and Settings belong to their own modules.
+// The shell: shared state, polling, routing, the sidebar, a page's head (a subject's: what it is, where it lives, its
+// fingerprint, its engine), the first start, the Ask Claude panel with the trail of what Claude ran, the subject dialogs
+// and the shortcuts. It renders in place: a poll updates text and attributes on existing nodes and never rebuilds an
+// element that has focus. The subject's case, the Tools page and Settings belong to their own modules.
 (() => {
   "use strict";
 
@@ -13,15 +13,15 @@
 
   const APP = "Reverse Engineer";
   const POLL_MS = 2000, BUSY_MS = 1000, OFFLINE_MS = 3000;
-  const DEFAULT_HINT = "REA runs on this PC. Your question, the tool results Claude reads and the files it opens are sent to Anthropic.";
+  const DEFAULT_HINT = "Your question and what Claude reads go to Anthropic.";
 
   const KINDS = {
-    // art: the kind's sticker (static/art), in the menu and on the bar
-    executable: { label: "Executable or library", short: "Executable", icon: "chip", art: "subject" },
-    archive: { label: "Archive or app bundle", short: "Archive", icon: "archive", art: "archive" },
-    database: { label: "Analysis database", short: "Analysis database", icon: "database", art: "database" },
-    artifact: { label: "Other artifact", short: "Artifact", icon: "file", art: "artifact" },
-    website: { label: "Website", short: "Website", icon: "globe", art: "website" },
+    // art: the kind's sticker (static/art), in the menu, on a subject's head and on the first start
+    executable: { label: "Executable or library", short: "Executable", icon: "chip", art: "subject", say: "a program, a DLL, an .so or a raw binary" },
+    archive: { label: "Archive or app bundle", short: "Archive", icon: "archive", art: "archive", say: "an APK, an IPA, a .app or an installer" },
+    artifact: { label: "Other artifact", short: "Artifact", icon: "file", art: "artifact", say: "a capture, firmware, a crash dump, a model" },
+    database: { label: "Analysis database", short: "Analysis database", icon: "database", art: "database", say: "a Ghidra, Rizin or other project you already have" },
+    website: { label: "Website", short: "Website", icon: "globe", art: "website", say: "a site you may observe, in a browser the studio runs" },
   };
   const kindOf = (s) => KINDS[s && s.kind] || KINDS.executable;
   const isWeb = (s) => !!s && s.kind === "website";
@@ -56,6 +56,13 @@
     return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
   }
   function dialogOpen() { return !!document.querySelector("dialog[open]"); }
+  // How long an engine has run, from when it started (seconds since the epoch): "just started", "14 min", "2 h 5 min".
+  function ranFor(since) {
+    const s = since ? Math.max(0, Date.now() / 1000 - Number(since)) : 0;
+    if (!since || s < 60) return "just started";
+    const m = Math.floor(s / 60);
+    return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+  }
 
   // Focus that would otherwise fall to <body> after a re-render goes to the page heading instead.
   let lastFocused = null;
@@ -76,11 +83,11 @@
   // ---------- sidebar (one row per subject, updated in place) ----------
   const rows = new Map();
   function makeRow(slug) {
-    const mark = h("span", { class: "nav-mark" });
+    const mark = h("span", { class: "tile", "aria-hidden": "true" });
     const name = h("span", { class: "name" });
     const sub = h("span", { class: "sub" });
     const dot = h("i", { class: "dot", "aria-hidden": "true" });
-    const btn = h("button", { class: "nav-item", type: "button", "data-slug": slug, onclick: () => RE.go(enc(slug)) },
+    const btn = h("button", { class: "nav-item subj", type: "button", "data-slug": slug, onclick: () => RE.go(enc(slug)) },
       mark, h("span", { class: "nav-text" }, name, sub), dot);
     return { li: h("li", { "data-slug": slug }, btn), btn, mark, name, sub, dot, kind: "" };
   }
@@ -93,7 +100,8 @@
     if (runsFor(s.slug).length) return ["Running a tool", "busy"];
     if (engine === "running") return [isWeb(s) && web === "running" ? "Browser and engine running" : "Engine running", "ok"];
     if (!isWeb(s) && s.exists === false) return [`${kindOf(s).short} · target missing`, "bad"];
-    return [kindOf(s).short, ""];
+    const n = s.evidence_count || 0;
+    return [n ? `${kindOf(s).short} · ${n.toLocaleString()} finding${n === 1 ? "" : "s"}` : `${kindOf(s).short}${isWeb(s) ? " · closed" : ""}`, ""];
   }
   function renderList() {
     const list = $("list");
@@ -116,8 +124,8 @@
         list.insertBefore(row.li, cursor);
         if (had) had.focus({ preventScroll: true });
       }
-      // A tooltip only when the name is cut off.
-      setAttr(row.btn, "title", row.name.scrollWidth > row.name.clientWidth + 1 ? s.name : null);
+      // A name on hover: always when the menu is folded to its tiles, else only when it is cut off.
+      setAttr(row.btn, "title", `${s.name} · ${sub}`);
     }
     for (const [slug, row] of rows) {
       if (seen.has(slug)) continue;
@@ -131,7 +139,7 @@
     show($("listEmpty"), !state.subjects.length);
   }
 
-  // A subject's right-click options in the list: what its own buttons do (the bar's engine button, Subject settings, the
+  // A subject's right-click options in the list: what its own buttons do (the head's engine button, Subject settings, the
   // dialog's copy and Remove subject), in their words and by the same functions.
   function subjectOptions(li) {
     const s = state.subjects.find((x) => x.slug === li.dataset.slug);
@@ -153,76 +161,115 @@
     show($("setupFoot"), known && RE.setupMissing(setupItems()).length > 0);
   }
 
-  // ---------- top bar ----------
+  // ---------- a page's head ----------
+  // A subject's: its kind's sticker in a tile, its name, its engine's state and how long it has run, and where it lives
+  // (its path, or its address), its size and its SHA-256, each to copy; the engine's button, the gear and, with Ask
+  // Claude folded, the button that brings it back. Tools' and Settings': the page's sticker, its title and its line.
   let titleMarkKey = "";
   let statusSig = "";
-  // The bar's sticker: the subject's kind, or two gears turning while its engine runs; on Tools and Settings the page's
-  // own. An engine started before your eyes is the moment: the gears fly from its button to their place on the bar
-  // (still under reduced motion, and never over an open dialog).
-  let ranWas = { slug: "", running: false };
-  function topArt(name, s) {
-    const box = $("topArt");
-    if (RE.brand && (box.dataset.art || "") !== name) {
-      box.dataset.art = name;
-      const sticker = name ? art(name, "floats") : null;
-      if (sticker) { put(box, sticker); RE.brand.pop(sticker); } else put(box);
-    }
-    const running = !!s && engineState(s) === "running";
-    if (RE.brand && s && running && ranWas.slug === s.slug && !ranWas.running && !dialogOpen()) RE.brand.fly($("engineBtn"), "run", box);
-    ranWas = { slug: s ? s.slug : "", running };
+  const record = { slug: "", key: "", seq: 0, value: null };   // the open subject's record (/api/subject): size, SHA-256, …
+  async function loadRecord(s) {
+    const key = `${s.slug}|${s.hashing}|${s.exists}`;
+    if (record.key === key) return;
+    record.key = key;
+    if (record.slug !== s.slug) { record.slug = s.slug; record.value = null; }
+    const seq = ++record.seq;
+    const reply = await RE.api(`/api/subject?slug=${enc(s.slug)}`);
+    if (seq !== record.seq) return;
+    record.value = reply && reply.subject && typeof reply.subject === "object" ? reply.subject : null;
+    renderTop();
   }
+  const LEDES = {
+    tools: "Every tool in REA’s catalogue, with a form from its own schema. A result goes to the subject’s findings, as Claude’s do.",
+    settings: "REA, Claude Code, Node and the analysis backends, as this PC has them. Kept in data\\settings.json beside the studio.",
+  };
   function renderTop() {
     const page = state.page;
     const s = RE.current();
     const top = $("top");
     const onSubject = page === "subject" && !!s;
     show(top, page !== "subject" || !!s);
-    let title = APP, markKey = "", markIcon = null;
-    if (page === "tools") { title = "Tools"; markKey = "tools"; markIcon = "tools"; }
-    else if (page === "settings") { title = "Settings"; markKey = "settings"; markIcon = "settings"; }
-    else if (s) { title = s.name; markKey = `kind:${s.kind}`; markIcon = kindOf(s).icon; }
+    let title = APP, markKey = "";
+    if (page === "tools") { title = "Tools"; markKey = "tools"; }
+    else if (page === "settings") { title = "Settings"; markKey = "settings"; }
+    else if (s) { title = s.name; markKey = kindOf(s).art; }
     setText($("title"), title);
-    if (markKey !== titleMarkKey) { titleMarkKey = markKey; put($("titleMark"), markIcon ? icon(markIcon, 18) : null); }
+    if (markKey !== titleMarkKey && RE.brand) { titleMarkKey = markKey; put($("titleMark"), markKey ? art(markKey) : null); }
     const docTitle = page === "subject" && !s ? APP : `${title} · ${APP}`;
     if (document.title !== docTitle) document.title = docTitle;
+    top.classList.toggle("head-page", !onSubject);
+
+    // the title's chip: on Tools, how many REA has
+    const count = state.catalog && state.catalog.ready ? state.catalog.count : 0;
+    const version = (state.catalog && state.catalog.version) || "";
+    const chipText = page === "tools" && count ? `${count.toLocaleString()} in REA${version ? " " + version : ""}` : "";
+    setText($("titleChip"), chipText);
+    show($("titleChip"), !!chipText);
 
     show($("subjectSettings"), onSubject);
     show($("engineBtn"), onSubject);
     show($("showAssist"), onSubject && !assistOpen);
     setAttr($("showAssist"), "aria-expanded", String(assistOpen && onSubject));
-    topArt(onSubject ? (engineState(s) === "running" ? "run" : kindOf(s).art) : page === "tools" ? "tools" : page === "settings" ? "settings" : "",
-      onSubject ? s : null);
-    if (!onSubject) { if (statusSig) { statusSig = ""; put($("status")); } return; }
+    show($("topSlot"), page === "tools");
+    show($("bench"), onSubject);
 
-    // Status chips: built only when what they say changes (they hold nothing focusable).
+    if (!onSubject) {
+      const lede = LEDES[page] || "";
+      if (statusSig !== `page:${page}`) { statusSig = `page:${page}`; put($("status"), lede ? h("span", { class: "lede" }, lede) : null); }
+      return;
+    }
+    loadRecord(s);
+
+    // The line under the name: built only when what it says changes (its copy buttons keep their focus).
     const engine = engineState(s);
     const web = isWeb(s) ? webState(s) : null;
     const chips = [];
-    const ENGINE = { stopped: ["Engine stopped", ""], starting: ["Starting REA…", "busy"], running: ["Engine running", "ok"], crashed: ["Engine stopped unexpectedly", "bad"] };
+    const ENGINE = { stopped: ["Engine stopped", "off"], starting: ["Starting REA…", "busy"], running: ["Engine running", "on"], crashed: ["Engine stopped unexpectedly", "bad"] };
     const [eText, eKind] = ENGINE[engine] || ENGINE.stopped;
-    chips.push({ text: eText, kind: eKind, title: engine === "crashed" && s.engine && s.engine.error ? s.engine.error : "" });
+    chips.push({ text: engine === "running" ? `${eText} · ${ranFor(s.engine && s.engine.since)}` : eText, kind: eKind,
+      title: engine === "crashed" && s.engine && s.engine.error ? s.engine.error : "" });
     if (web) {
-      const WEB = { stopped: ["Browser closed", ""], starting: ["Starting the browser…", "busy"], running: ["Browser running", "ok"], crashed: ["Browser stopped unexpectedly", "bad"] };
+      const WEB = { stopped: ["Browser closed", "off"], starting: ["Starting the browser…", "busy"], running: ["Browser running", "on"], crashed: ["Browser stopped unexpectedly", "bad"] };
       const [wText, wKind] = WEB[web] || WEB.stopped;
       chips.push({ text: wText, kind: wKind, title: s.web && s.web.error ? s.web.error : "" });
     }
     if (workingOn(s.slug)) chips.push({ text: `Claude is working · ${RE.fmt.duration(state.job.seconds || 0)}`, kind: "busy" });
     const runs = runsFor(s.slug).length;
     if (runs) chips.push({ text: runs > 1 ? `${runs} tools running` : "A tool is running", kind: "busy" });
-    if (s.hashing) chips.push({ text: "Reading the target…", kind: "" });
+    if (s.hashing) chips.push({ text: "Reading the target…", kind: "busy" });
     if (!web && s.exists === false) chips.push({ text: "Target missing", kind: "bad", title: "The file is not at its path now." });
-    const sig = JSON.stringify(chips);
+    const t = (record.value && record.slug === s.slug && record.value.target) || {};
+    const where = web ? s.url || t.url || "" : s.path || t.path || "";
+    const facts = {
+      kind: kindOf(s).short, where, size: typeof t.size === "number" ? RE.fmt.bytes(t.size) : "",
+      bytes: typeof t.size === "number" ? t.size : null, sha: t.sha256 || "",
+      read: [t.format, t.architecture, t.entry_point ? `entry ${t.entry_point}` : ""].filter(Boolean).join(" · "),
+    };
+    const sig = JSON.stringify([chips, facts]);
     if (sig !== statusSig) {
       statusSig = sig;
-      put($("status"), chips.map((c) => h("span", { class: `chip ${c.kind}`, title: c.title || null },
-        c.kind === "busy" ? h("i", { class: "pulse", "aria-hidden": "true" }) : c.kind === "ok" ? h("i", { class: "dot ok", "aria-hidden": "true" }) : c.kind === "bad" ? icon("alert", 13) : null,
-        c.text)));
+      const box = $("status");
+      const had = box.contains(document.activeElement) ? document.activeElement.dataset.act : "";
+      const copy = (value, label, act) => { const b = RE.copyButton(value, label); b.classList.add("cp"); b.dataset.act = act; return b; };
+      const sep = () => h("span", { class: "sep", "aria-hidden": "true" }, "|");
+      put(box,
+        chips.map((c) => h("span", { class: `chip ${c.kind}`, title: c.title || null },
+          c.kind === "busy" ? h("i", { class: "pulse", "aria-hidden": "true" }) : c.kind === "on" ? h("i", { class: "dot ok", "aria-hidden": "true" })
+            : c.kind === "bad" ? icon("alert", 13) : h("i", { class: "dot", "aria-hidden": "true" }), c.text)),
+        h("span", { class: "kind-word" }, facts.kind),
+        facts.read ? [sep(), h("span", { class: "mono" }, facts.read)] : null,
+        facts.where ? [sep(), h("span", { class: "mono where", title: web ? "The site the studio observes" : "On disk where it lives; the studio never copies or changes it" }, facts.where),
+          copy(facts.where, web ? "Copy the address" : "Copy the path", "copy-where")] : null,
+        facts.size ? [h("span", { class: "sep far", "aria-hidden": "true" }, "|"), h("span", { class: "far", title: `${facts.bytes.toLocaleString()} bytes` }, facts.size)] : null,
+        facts.sha ? [h("span", { class: "sep far", "aria-hidden": "true" }, "|"), h("span", { class: "far" }, "SHA-256 ", h("span", { class: "mono", title: facts.sha }, `${facts.sha.slice(0, 4)}…${facts.sha.slice(-4)}`)),
+          (() => { const b = copy(facts.sha, "Copy the SHA-256", "copy-sha"); b.classList.add("far"); return b; })()] : null);
+      if (had) { const again = box.querySelector(`[data-act="${had}"]`); if (again) again.focus({ preventScroll: true }); }
     }
     renderEngineButton(s);
   }
 
   // What a subject's one engine button says and does now: start or close its engine (and browser, for a website), or
-  // why not. The bar's button and the subject's right-click options both read it, and both press toggleEngine.
+  // why not. The head's button and the subject's right-click options both read it, and both press toggleEngine.
   function engineAction(s) {
     const engine = engineState(s);
     const web = isWeb(s) ? webState(s) : null;
@@ -233,6 +280,7 @@
     else if (running) { label = isWeb(s) ? "Close browser and engine" : "Close engine"; iconName = "power"; }
     else { label = isWeb(s) ? "Start browser and engine" : "Start engine"; iconName = "play"; }
     if (running && workingOn(s.slug)) why = "Claude is using the engine. Stop Claude first.";
+    else if (!running && !starting && busy() && !workingOn(s.slug)) why = "Claude is working on another subject. Wait for it, or press Stop.";
     return { label, iconName, why, starting, running };
   }
   function toggleEngine(s) {
@@ -245,7 +293,7 @@
     const btn = $("engineBtn");
     const { label, iconName, why, starting, running } = engineAction(s);
     const key = `${label}|${iconName}`;
-    if (btn.dataset.key !== key) { btn.dataset.key = key; put(btn, icon(iconName, 14), h("span", null, label)); }
+    if (btn.dataset.key !== key) { btn.dataset.key = key; put(btn, icon(iconName, 15), h("span", null, label)); }
     setAttr(btn, "aria-disabled", starting || !!why ? "true" : null);
     setAttr(btn, "title", why || (running ? "Stops REA for this subject. Findings are kept." : isWeb(s)
       ? "Opens the site in a browser the studio controls, then starts REA. Observing a site loads it over the network."
@@ -273,13 +321,50 @@
     await RE.refresh();
   }
 
-  // ---------- setup checklist (empty page) and the setup banner (subject page) ----------
-  // One definition (RE.setupItems), shared with Settings.
+  // ---------- the first start: the kinds, a paste box, the bench as it stands; and the setup banner ----------
+  // The checklist is one definition (RE.setupItems), shared with Settings.
   function setupItems() { return RE.setupItems(state.checks, setupNow(), state.catalog); }
 
   const setupRows = new Map();
-  function renderSetupList() {
-    RE.drawSetup($("setupList"), setupRows, setupItems(), (id) => RE.go(`~settings/${id}`));
+  let kindsDrawn = false;
+  function renderFirstStart() {
+    if (!kindsDrawn && RE.brand) {
+      kindsDrawn = true;
+      put($("firstKinds"), ["executable", "archive", "artifact", "database", "website"].map((k) => h("li", null,
+        h("button", { class: "kind", type: "button", "data-kind": k, "aria-label": `New ${KINDS[k].label.toLowerCase()} subject: ${KINDS[k].say}` },
+          RE.tile(KINDS[k].art), h("b", null, KINDS[k].label), h("small", null, KINDS[k].say)))));
+      put($("emptyMark"), art("subject"));
+      put($("benchMark"), art("run"));
+    }
+    const items = setupItems();
+    RE.drawSetup($("setupList"), setupRows, items.filter((i) => i.id !== "backends"), (id) => RE.go(`~settings/${id}`));
+    const known = !!state.checks && !state.checks.checking;
+    const missing = known ? RE.setupMissing(items) : [];
+    setText($("benchSaid"), !known ? "What this PC has for REA, being checked now…"
+      : missing.length ? `What this PC has for REA, checked just now. Missing: ${missing.map((i) => i.missing).join(", ")}.`
+        : "What this PC has for REA, checked just now. Nothing missing.");
+    setAttr($("benchCheck"), "aria-disabled", state.checks && state.checks.checking ? "true" : null);
+    drawBackendsRow();
+  }
+  // The backends this PC has: each one REA is handed, then a few it isn't, and the way to all of them in Settings.
+  let backendsSig = "";
+  function drawBackendsRow() {
+    const list = state.checks && Array.isArray(state.checks.backends) ? state.checks.backends : null;
+    const sig = JSON.stringify(list ? list.map((b) => [b.id, b.label, b.in_use, b.found]) : null);
+    if (sig === backendsSig) return;
+    backendsSig = sig;
+    const box = $("benchBackends");
+    if (!list) { put(box, h("span", { class: "lbl" }, "Backends · checking…")); return; }
+    const on = list.filter((b) => b.in_use);
+    const off = list.filter((b) => !b.in_use).sort((a, b) => Number(b.found) - Number(a.found)).slice(0, 3);
+    const short = (b) => ({ java: "Java", tshark: "tshark", objdump: "objdump" }[b.id] || String(b.label).replace(/\s*\(.*\)$/, ""));
+    const all = h("button", { class: "btn ghost sm", type: "button" }, `All ${list.length} in Settings`, icon("caret", 13));
+    all.addEventListener("click", () => RE.go("~settings/backends"));
+    put(box, h("span", { class: "lbl" }, `Backends · ${on.length} of ${list.length}`),
+      on.map((b) => h("span", { class: "inst", title: `${b.label}: handed to REA` }, h("i", { "aria-hidden": "true" }), short(b), h("span", { class: "sr-only" }, ": on"))),
+      off.map((b) => h("span", { class: "inst off", title: `${b.label}: ${b.found ? "found, turned off in Settings" : "not found on this PC"}` }, h("i", { "aria-hidden": "true" }), short(b),
+        h("span", { class: "sr-only" }, b.found ? ": turned off" : ": not found"))),
+      all);
   }
 
   let bannerHidden = false;   // dismissed for this window
@@ -293,10 +378,10 @@
     bannerFirst = missing[0].id;
     if (!box.firstChild) {
       const text = h("div", { class: "banner-text" });
-      const go = h("button", { class: "btn small", type: "button", onclick: () => RE.go(`~settings/${bannerFirst}`) }, "Open Settings");
-      const x = h("button", { class: "btn ghost small square", type: "button", "aria-label": "Hide this notice", title: "Hide this notice",
+      const goB = h("button", { class: "btn sm", type: "button", onclick: () => RE.go(`~settings/${bannerFirst}`) }, "Open Settings");
+      const x = h("button", { class: "btn ghost sm square", type: "button", "aria-label": "Hide this notice", title: "Hide this notice",
         onclick: () => { bannerHidden = true; $("title").focus(); renderBanner(); } }, icon("x", 14));
-      put(box, icon("alert", 16), text, go, x);
+      put(box, icon("alert", 16), text, goB, x);
     }
     const askNeeds = missing.some((i) => i.id === "rea" || i.id === "claude") ? " Asking Claude needs both REA and Claude Code." : "";
     const said = missing.map((i) => i.missing).join(", ");
@@ -344,7 +429,7 @@
     const ready = !!(state.catalog && state.catalog.ready);
     if (toolsRenderedFor !== ready) {
       toolsRenderedFor = ready;
-      try { await RE.tools.render(box); } catch (err) { console.error(err); RE.toast("The Tools page could not be shown.", { kind: "bad" }); }
+      try { await RE.tools.render(box, $("topSlot")); } catch (err) { console.error(err); RE.toast("The Tools page could not be shown.", { kind: "bad" }); }
     }
     if (tool && state.page === "tools") {
       try { await RE.tools.openTool(tool); } catch (err) { console.error(err); }
@@ -379,7 +464,7 @@
     const sig = JSON.stringify([s, opening.has(s.slug), state.job && [state.job.slug, state.job.status]]);
     if (sig === panelsSig) return;
     panelsSig = sig;
-    try { RE.panels.render($("panels"), s); } catch (err) { console.error("The subject panels failed to render:", err); }
+    try { RE.panels.render($("panels"), s, $("bench")); } catch (err) { console.error("The subject’s page failed to render:", err); }
   }
 
   function renderAll() {
@@ -388,7 +473,7 @@
     renderTop();
     if (state.page === "subject") {
       if (state.subjects.length) renderSubjectPage();
-      else renderSetupList();
+      else renderFirstStart();
     } else show($("setupBanner"), false);
     renderAssist();
   }
@@ -400,6 +485,7 @@
   let newPushed = false;   // the dialog's #~new was pushed from inside the studio (Back undoes it)
   let newTarget = "";      // set when the dialog closes on a new subject: where to go instead
   let skipRoute = null;    // the hash a history.back() of our own lands on: nothing to re-route
+  let newPrefill = null;   // what the first start's paste box or a kind's tile hands the New subject dialog
   function parseHash() {
     const raw = location.hash.replace(/^#/, "");
     let mark = raw;
@@ -498,7 +584,7 @@
     try {
       if (!loaded) { loaded = true; route(false); }
       else if (state.page === "subject" && state.slug && !RE.current()) {
-        // The open subject was removed: show another one (or the empty page).
+        // The open subject was removed: show another one (or the first start).
         setSlug(fallbackSlug());
         history.replaceState(null, "", state.slug ? `#${enc(state.slug)}` : location.pathname + location.search);
         backHash = location.hash;
@@ -651,7 +737,7 @@
     list.forEach((m, i) => {
       const key = keys[i];
       let node = assist.nodes.get(key);
-      if (!node) { node = messageEl(m); assist.nodes.set(key, node); }
+      if (!node) { node = messageEl(m, list[i - 1]); assist.nodes.set(key, node); }
       const prev = list[i - 1];
       node.classList.toggle("cont", !!prev && prev.role === "claude" && m.role === "claude");
       if (node !== before) box.insertBefore(node, before);
@@ -673,8 +759,8 @@
   const replyCopy = new WeakMap();   // a reply -> what its copy button does, for its right-click option
   function messageEl(m) {
     if (m.role === "user") {
-      const prompt = m.prompt && m.prompt.name ? h("div", { class: "msg-prompt" }, icon("flow", 13),
-        h("span", null, "Workflow: ", h("b", null, m.prompt.title || m.prompt.name)),
+      const prompt = m.prompt && m.prompt.name ? h("div", { class: "msg-prompt" }, icon("route", 13),
+        h("span", null, "Workflow: ", h("b", null, m.prompt.title || RE.promptTitle(m.prompt.name) || m.prompt.name)),
         Object.entries(m.prompt.arguments || {}).filter(([, v]) => v !== "" && v !== null && v !== undefined)
           .map(([k, v]) => h("code", null, `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`))) : null;
       return h("article", { class: "msg user", "aria-label": "You" },
@@ -683,17 +769,19 @@
     }
     if (m.role === "info") return h("div", { class: "msg info", role: "note" }, icon("info", 13), h("span", null, m.text), timeEl(m.at));
     const meta = m.meta ? h("div", { class: "msg-meta" }, m.meta) : null;
+    const tools = Array.isArray(m.steps) ? m.steps.filter((x) => x && x.tool).length : 0;
     if (m.role === "error") {
       return h("article", { class: "msg error", "aria-label": "Error" }, icon("alert", 16),
         h("div", { class: "msg-body" }, h("div", { class: "msg-head" }, h("b", null, "Something went wrong"), timeEl(m.at)),
-          h("div", { class: "msg-text" }, m.text), stepsEl(m.steps), meta));
+          h("div", { class: "msg-text" }, m.text), trailEl(m), meta));
     }
     const copy = m.text ? RE.copyButton(() => m.text, "Copy Claude’s reply") : null;
     const node = h("article", { class: "msg claude", "aria-label": "Claude" },
-      h("div", { class: "msg-head" }, h("span", { class: "avatar" }, icon("sparkle", 13)), h("span", { class: "who" }, "Claude"), timeEl(m.at),
+      h("div", { class: "msg-head who" }, icon("sparkle", 14), h("span", { class: "who-name" }, "Claude"),
+        h("span", { class: "who-meta" }, m.at ? [" · ", timeEl(m.at)] : null, tools ? ` · ${tools} tool${tools === 1 ? "" : "s"}` : ""),
         h("span", { class: "grow" }), copy),
       m.text ? h("div", { class: "msg-text md" }, markdown(m.text)) : null,
-      stepsEl(m.steps), meta);
+      trailEl(m), meta);
     if (copy) replyCopy.set(node, () => RE.copy(m.text, copy));
     return node;
   }
@@ -705,13 +793,90 @@
       return h("span", { role: "listitem" }, attachJs.chip(f, { href, view: !!f.view, thumb: f.view && f.kind === "picture" ? href : "" }));
     }));
   }
-  function stepsEl(steps) {
-    if (!Array.isArray(steps) || !steps.length) return null;
-    return h("details", { class: "steps" },
-      h("summary", null, icon("caret", 13), "What Claude did", h("span", { class: "steps-count" }, `${steps.length}`)),
-      h("ol", null, steps.map((s) => h("li", null, h("time", null, RE.fmt.time(s.at)),
-        h("span", { class: "step-text" }, s.text || ""), s.detail ? h("code", { class: "step-detail" }, s.detail) : null))));
+
+  // ---------- What Claude ran: the trail of a run's steps, each REA call with the ladder of the finding it recorded ----
+  // The steps come with the run (app/assistant.py Job.add); a call is matched to its finding by tool, arguments and time
+  // (RE.matchSteps), never by guess: an unmatched step shows no ladder, a call that failed shows as failed. A matched step
+  // opens its finding in one click.
+  const ROUTINE = new Set(["Starting Claude", "Getting ready"]);
+  const TRAIL_SHOWN = 8;
+  // A call's most telling argument, for its line in the trail ("search_strings · staging").
+  const ARG_KEYS = ["address", "procedure", "name", "class", "function", "query", "pattern", "value", "url", "path", "target_path",
+    "detail", "feature", "session_id", "unknown_id"];
+  function firstArg(args) {
+    if (!args || typeof args !== "object") return "";
+    for (const k of ARG_KEYS) {
+      const v = args[k];
+      if (v === undefined || v === null || v === "" || typeof v === "object") continue;
+      let text = String(v);
+      if (/path$/.test(k)) text = text.split(/[\\/]/).pop();
+      return text.length > 40 ? `${text.slice(0, 39)}…` : text;
+    }
+    return "";
   }
+  const trails = new Set();   // the trails drawn, redrawn as the findings they match come in
+  function trailEl(m, live = null) {
+    const steps = (Array.isArray(m.steps) ? m.steps : []).filter((x) => x && (x.tool || !ROUTINE.has(x.text)));
+    if (!steps.length) return null;
+    const list = h("ol", { class: "trail-list" });
+    const more = h("button", { class: "btn ghost sm trail-more", type: "button", hidden: true });
+    const box = h("div", { class: "trail" }, h("div", { class: "trail-h", "aria-hidden": "true" }, icon("route", 12), "What Claude ran"), list, more);
+    const t = { box, list, more, m, live, all: false, sig: "" };
+    more.addEventListener("click", () => { t.all = !t.all; t.sig = ""; drawTrail(t); });
+    trails.add(t);
+    drawTrail(t);
+    return box;
+  }
+  function trailSteps(t) {
+    return (Array.isArray(t.m.steps) ? t.m.steps : []).filter((x) => x && (x.tool || !ROUTINE.has(x.text)));
+  }
+  function drawTrail(t) {
+    if (!t.box.isConnected && t.sig) { trails.delete(t); return; }
+    const steps = trailSteps(t);
+    const subject = state.subjects.find((x) => x.slug === assist.slug);
+    const all = Array.isArray(t.m.steps) ? t.m.steps : [];
+    const start = all.length ? all[0].at : "";
+    const end = t.live ? "" : t.m.at || "";
+    const findings = RE.panels && RE.panels.findings ? RE.panels.findings(assist.slug) : [];
+    const matched = RE.matchSteps(steps, findings, { start, end, web: isWeb(subject) });
+    const sig = JSON.stringify([steps.length, matched.map((e) => (e ? e.id : null)), t.all, t.live && t.live.going, t.live && t.live.seconds]);
+    if (t.live) t.live.waiting = steps.length > 0 && !matched[steps.length - 1] && !!steps[steps.length - 1].tool;
+    if (sig === t.sig) return;
+    t.sig = sig;
+    const shown = t.all ? steps : steps.slice(-TRAIL_SHOWN);
+    const offset = steps.length - shown.length;
+    const had = t.list.contains(document.activeElement) ? document.activeElement.dataset.step : null;
+    put(t.list, shown.map((x, k) => {
+      const i = offset + k;
+      const e = matched[i];
+      const last = !!t.live && t.live.going && i === steps.length - 1 && !e;   // a call still waiting on REA
+      const arg = x.tool ? (x.arguments ? firstArg(x.arguments) : x.detail) : x.detail;
+      const what = `${x.tool || x.text}${arg ? ` · ${arg}` : ""}`;
+      const level = e && !e.error ? RE.confidenceOf(e) : null;
+      const conf = RE.CONF[level] ? level : null;   // a ladder only for a level REA named
+      const failed = !!(e && e.error);
+      const mark = last ? h("span", { class: "spin", "aria-hidden": "true" })
+        : failed ? h("span", { class: "trail-fail", "aria-hidden": "true" }, icon("x", 12))
+          : conf ? RE.ladder(conf) : h("span", { class: "trail-none", "aria-hidden": "true" });
+      const said = last ? "running" : failed ? "failed" : conf || (e ? "no confidence given" : x.tool ? "no finding matched" : "");
+      const label = h("span", { class: x.tool ? "mono" : "plain" }, what);
+      const when = last && t.live ? h("em", null, RE.fmt.duration(t.live.seconds || 0)) : null;
+      if (e) {
+        const b = h("button", { class: "trail-row", type: "button", "data-step": String(i), title: `${said}: open its finding`,
+          "aria-label": `${what}, ${said}: open its finding` }, mark, label, when);
+        b.addEventListener("click", () => {
+          if (!RE.evidence.reveal(e.id)) RE.toast("That finding isn’t among the ones loaded on the subject’s page.", { kind: "info" });
+        });
+        return h("li", { class: `${failed ? "failed" : ""}${last ? " on" : ""}`.trim() || null }, b);
+      }
+      return h("li", { class: `${last ? "on" : ""}${x.tool ? "" : " note"}`.trim() || null, title: said || null },
+        h("span", { class: "trail-row" }, mark, label, when, said && !last ? h("span", { class: "sr-only" }, `, ${said}`) : null));
+    }));
+    if (had) { const again = t.list.querySelector(`[data-step="${had}"]`); if (again) again.focus({ preventScroll: true }); }
+    show(t.more, steps.length > TRAIL_SHOWN);
+    setText(t.more, t.all ? "Show the last few" : `Show all ${steps.length}`);
+  }
+  function redrawTrails() { for (const t of [...trails]) drawTrail(t); }
 
   const STARTERS = [
     ["Give me an overview of this target.", "What it is, how it is built, and the obvious entry points."],
@@ -722,9 +887,9 @@
     const s = RE.current();
     const workflows = h("div", { class: "suggests", hidden: true });
     const box = h("div", { class: "assist-empty" },
-      h("div", { class: "assist-empty-mark", "aria-hidden": "true" }, art("tools", "floats")),
+      RE.tile("tools", "lg"),
       h("b", null, "Take it apart with Claude"),
-      h("p", null, `Claude drives REA’s tools on ${s ? s.name : "this subject"}, as in a terminal session. Every result lands in Findings.`),
+      h("p", null, `Claude drives REA’s tools on ${s ? s.name : "this subject"}, as in a terminal session. Every result lands in What’s established.`),
       h("div", { class: "suggests" }, h("div", { class: "suggest-label", id: "startersLabel" }, "Try asking"),
         h("ul", { class: "suggest-list", "aria-labelledby": "startersLabel" }, STARTERS.map(([title, sub]) => h("li", null,
           h("button", { class: "suggest", type: "button", onclick: () => fillAsk(title) }, h("span", null, title), h("small", null, sub)))))),
@@ -732,11 +897,11 @@
     RE.catalog().then((cat) => {
       const prompts = (cat && cat.prompts) || [];
       if (!prompts.length || !box.isConnected) return;
-      put(workflows, h("div", { class: "suggest-label", id: "workflowsLabel" }, art("workflow"), "REA workflows"),
+      put(workflows, h("div", { class: "suggest-label", id: "workflowsLabel" }, "REA’s workflows"),
         h("ul", { class: "suggest-list", "aria-labelledby": "workflowsLabel" }, prompts.slice(0, 4).map((p) => h("li", null,
           h("button", { class: "suggest", type: "button", onclick: () => runWorkflow(p) },
-            h("span", null, icon("flow", 13), p.title || p.name), p.description ? h("small", null, p.description) : null)))),
-        prompts.length > 4 ? h("button", { class: "btn ghost small", type: "button", onclick: chooseWorkflow }, `All ${prompts.length} workflows`) : null);
+            h("span", null, icon("route", 13), p.title || p.name), p.description ? h("small", null, p.description) : null)))),
+        prompts.length > 4 ? h("button", { class: "btn ghost sm", type: "button", onclick: chooseWorkflow }, `All ${prompts.length} workflows`) : null);
       workflows.hidden = false;
     });
     return box;
@@ -750,29 +915,36 @@
     if (at >= 0) box.setSelectionRange(at, text.indexOf(">", at) + 1);
   }
 
-  // The running job's steps, appended in place; the clock is not announced.
+  // The running job: its trail so far, the step it is on and for how long, REA's progress when it reports one. The clock
+  // is not announced; the newest step now and then is.
   function drawActivity() {
     const job = state.job;
     const mine = !!job && job.status === "running" && job.slug === assist.slug && !!assist.slug;
     if (!mine) {
-      if (assist.activity) { assist.activity.el.remove(); assist.activity = null; assist.stepKeys = []; }
+      if (assist.activity) { trails.delete(assist.activity.trail); assist.activity.el.remove(); assist.activity = null; assist.stepKeys = []; }
       return;
     }
     if (!assist.activity) {
-      const clock = h("span", { class: "activity-time" });
-      const bar = h("div", { class: "activity-bar", role: "progressbar", "aria-label": "Claude’s progress", hidden: true }, h("i"));
-      const list = h("ol", { class: "activity-list" });
-      const el = h("div", { class: "activity" },
-        h("div", { class: "activity-head" }, h("i", { class: "pulse", "aria-hidden": "true" }), h("span", null, "Claude is working"), clock),
-        bar, list);
-      assist.activity = { el, clock, bar, list };
+      const who = h("span", { class: "who-meta" });
+      const name = h("span", { class: "who-name" });
+      const bar = h("div", { class: "activity-bar", role: "progressbar", "aria-label": "REA’s progress on this step", hidden: true }, h("i"));
+      const trailBox = h("div");
+      const metaLine = h("p", { class: "meta" });
+      const live = { going: true, seconds: 0 };
+      const m = { steps: [] };
+      const el = h("div", { class: "msg claude activity" },
+        h("div", { class: "msg-head who" }, h("i", { class: "pulse", "aria-hidden": "true" }), name, who), trailBox, bar, metaLine);
+      assist.activity = { el, who, name, bar, trailBox, metaLine, live, m, trail: null };
       assist.stepKeys = [];
       $("activity").append(el);
       const thread = $("thread");
       thread.scrollTop = thread.scrollHeight;
     }
     const a = assist.activity;
-    setText(a.clock, RE.fmt.duration(job.seconds || 0));
+    const lastUser = [...assist.messages].reverse().find((x) => x.role === "user");
+    const flow = lastUser && lastUser.prompt && lastUser.prompt.name ? lastUser.prompt.title || RE.promptTitle(lastUser.prompt.name) || lastUser.prompt.name : "";
+    setText(a.name, flow || "Claude is working");
+    setText(a.who, `${flow ? " · REA’s workflow" : ""} · ${RE.fmt.duration(job.seconds || 0)}`);
     const p = job.progress;
     if (p && Number(p.total) > 0) {
       a.bar.hidden = false;
@@ -783,21 +955,27 @@
       setAttr(a.bar, "aria-valuetext", p.message ? `${pct}% · ${p.message}` : `${pct}%`);
       a.bar.firstChild.style.width = pct + "%";
     } else a.bar.hidden = true;
-    const steps = (job.activity || []).slice(-14);
-    const keys = steps.map((x, i) => `${x.at}|${x.text}|${x.detail || ""}|${steps.slice(0, i).filter((y) => y.at === x.at && y.text === x.text).length}`);
+    // the run's steps so far, as a trail
+    const steps = job.activity || [];
+    a.m.steps = steps;
+    a.live.seconds = 0;
+    const lastTool = [...steps].reverse().find((x) => x.tool || !ROUTINE.has(x.text));
+    if (lastTool) {
+      const at = Date.parse(lastTool.at);
+      a.live.seconds = isNaN(at) ? 0 : Math.max(0, Math.round((Date.now() - at) / 1000));
+    }
+    if (!a.trail && steps.some((x) => x.tool || !ROUTINE.has(x.text))) {
+      put(a.trailBox, trailEl(a.m, a.live));
+      a.trail = [...trails].find((t) => t.m === a.m) || null;
+    } else if (a.trail) { a.trail.sig = ""; drawTrail(a.trail); }
+    setText(a.metaLine, !lastTool ? "Getting ready. Each result lands in What’s established as it comes."
+      : a.live.waiting ? `Still on this step · ${RE.fmt.duration(a.live.seconds)}. Each result lands in What’s established as it comes.`
+        : "Reading what REA gave back. Each result lands in What’s established as it comes.");
     const thread = $("thread");
-    const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
-    // Drop steps that scrolled out of the server's window, then append the new ones.
-    while (assist.stepKeys.length && !keys.includes(assist.stepKeys[0])) { assist.stepKeys.shift(); a.list.firstChild && a.list.firstChild.remove(); }
-    let added = 0;
-    keys.forEach((key, i) => {
-      if (assist.stepKeys.includes(key)) return;
-      assist.stepKeys.push(key);
-      const x = steps[i];
-      a.list.append(h("li", null, h("time", null, RE.fmt.time(x.at)), h("span", null, x.text), x.detail ? h("small", null, x.detail) : null));
-      added++;
-    });
-    if (added && nearBottom) thread.scrollTop = thread.scrollHeight;
+    const keys = steps.map((x) => `${x.at}|${x.text}|${x.detail || ""}`);
+    const added = keys.filter((k) => !assist.stepKeys.includes(k)).length;
+    assist.stepKeys = keys;
+    if (added && thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120) thread.scrollTop = thread.scrollHeight;
     // Say the newest step now and then, never every second.
     if (added && Date.now() - assist.lastStepSaid > 8000 && steps.length) {
       assist.lastStepSaid = Date.now();
@@ -853,7 +1031,7 @@
     setAttr(send, "aria-disabled", hold ? "true" : null);
     if (!runningHere && document.activeElement === stop) text.focus({ preventScroll: true });
     show(stop, runningHere);
-    setAttr(text, "placeholder", s ? `Ask Claude about ${s.name}…` : "Ask Claude…");
+    setAttr(text, "placeholder", runningHere ? "Your next question waits for Claude…" : s ? `Ask Claude about ${s.name}…` : "Ask Claude…");
     let hint = DEFAULT_HINT, tone = "";
     if (assist.flash) { hint = assist.flash; tone = "bad"; }
     else if (why) { hint = why; tone = "warn"; }
@@ -928,9 +1106,9 @@
     let d = null;
     const list = h("ul", { class: "pick-list" }, prompts.map((p) => h("li", null,
       h("button", { class: "pick", type: "button", onclick: () => { d.close(); runWorkflow(p); } },
-        h("span", { class: "pick-title" }, icon("flow", 14), p.title || p.name),
+        h("span", { class: "pick-title" }, icon("route", 14), p.title || p.name),
         p.description ? h("small", null, p.description) : null))));
-    d = RE.dialog.open({ title: "Start an REA workflow", art: "workflow", wide: true,
+    d = RE.dialog.open({ title: "Start one of REA’s workflows", art: "workflow", wide: true,
       body: [h("p", { class: "modal-text" }, `A workflow is one of REA’s own step-by-step investigations. Claude follows it on ${s.name}.`), list] });
   }
   async function runWorkflow(prompt, given = {}) {
@@ -946,6 +1124,7 @@
     try { picked = await RE.forms.promptDialog(prompt, { slug: s.slug, prefill }); } catch (err) { console.error(err); }
     if (!picked) return;
     if (busy()) { RE.toast("Claude is still working. Wait for the answer, or press Stop.", { kind: "info" }); return; }
+    if (!assistOpen) toggleAssist(true);
     const typed = $("askText").value.trim();
     const text = typed || `Follow the REA workflow “${prompt.title || prompt.name}”.`;
     await sendAsk(s.slug, { text, prompt: picked }, { clearComposer: !!typed });
@@ -955,7 +1134,7 @@
     const s = RE.current();
     if (!s || $("assistClear").getAttribute("aria-disabled") === "true") return;
     const ok = await RE.confirm({ title: "Clear this conversation?", danger: true, confirmLabel: "Clear conversation",
-      message: `Claude’s conversation about ${s.name} is forgotten. Findings stay as they are; clear those from the Findings panel.` });
+      message: `Claude’s conversation about ${s.name} is forgotten. Findings stay as they are; clear those from What’s established.` });
     if (!ok) return;
     const reply = await RE.post("/api/clear", { slug: s.slug });
     if (reply.error) RE.toast(reply.error, { kind: "bad" });
@@ -973,11 +1152,15 @@
   }
 
   // ---------- the Ask panel's width ----------
-  const ASSIST_MIN = 320, ASSIST_DEFAULT = 400;
-  const assistMax = () => Math.max(ASSIST_MIN, Math.min(760, Math.round(window.innerWidth * 0.5)));
+  // As the window has it (app.css: 360 px, 320 under 1440, 300 under 1300) until the owner drags it; then theirs.
+  const ASSIST_MIN = 300;
+  const assistMax = () => Math.max(ASSIST_MIN, Math.min(720, Math.round(window.innerWidth * 0.45)));
+  const assistNatural = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--assist-w")) || 360;
   function setAssistWidth(px, save = true) {
-    const w = Math.round(Math.max(ASSIST_MIN, Math.min(assistMax(), Number(px) || ASSIST_DEFAULT)));
-    $("app").style.setProperty("--assist-w", w + "px");
+    const own = Number(px);
+    if (!own) $("app").style.removeProperty("--assist-w");
+    const w = Math.round(Math.max(ASSIST_MIN, Math.min(assistMax(), own || assistNatural())));
+    if (own) $("app").style.setProperty("--assist-w", w + "px");
     const handle = $("assistResize");
     setAttr(handle, "aria-valuemin", ASSIST_MIN);
     setAttr(handle, "aria-valuemax", assistMax());
@@ -1010,17 +1193,17 @@
     };
     handle.addEventListener("pointerup", end);
     handle.addEventListener("pointercancel", end);
-    handle.addEventListener("dblclick", () => setAssistWidth(ASSIST_DEFAULT));
+    handle.addEventListener("dblclick", () => { RE.store.set("assistWidth", undefined); setAssistWidth(0, false); });
     handle.addEventListener("keydown", (e) => {
-      const now = Number(handle.getAttribute("aria-valuenow")) || ASSIST_DEFAULT;
+      const now = Number(handle.getAttribute("aria-valuenow")) || assistNatural();
       const step = e.shiftKey ? 64 : 16;
       const next = { ArrowLeft: now + step, ArrowRight: now - step, Home: ASSIST_MIN, End: assistMax() }[e.key];
       if (next === undefined) return;
       e.preventDefault();
       setAssistWidth(next);
     });
-    window.addEventListener("resize", () => setAssistWidth(RE.store.get("assistWidth", ASSIST_DEFAULT), false));
-    setAssistWidth(RE.store.get("assistWidth", ASSIST_DEFAULT), false);
+    window.addEventListener("resize", () => setAssistWidth(RE.store.get("assistWidth", 0), false));
+    setAssistWidth(RE.store.get("assistWidth", 0), false);
   }
 
   // ---------- form fields for the dialogs ----------
@@ -1045,7 +1228,7 @@
     };
   }
 
-  const KIND_ORDER = ["executable", "archive", "database", "artifact", "website"];
+  const KIND_ORDER = ["executable", "archive", "artifact", "database", "website"];
   const KIND_HELP = {
     executable: "EXE, DLL, SYS, ELF, Mach-O, .so, .dylib…",
     archive: "APK, IPA, AAB, ASAR, MSIX, JAR, ZIP…",
@@ -1079,10 +1262,30 @@
   }
 
   // ---------- new subject ----------
+  // The kinds as tiles (radios), the path or the address, the name; how REA reads a raw file behind Advanced. What the
+  // first start hands over (a pasted path or link, a kind's tile) comes in filled.
   let newDialog = null;
   function openNewSubject() {
     if (newDialog) { const first = RE.focusables(newDialog.el)[0]; if (first) first.focus(); return; }
-    const kind = h("select", { class: "input" }, KIND_ORDER.map((k) => h("option", { value: k }, KINDS[k].label)));
+    const given = newPrefill || {};
+    newPrefill = null;
+    const kindName = "ns-kind";
+    const radios = {};
+    const kindTiles = h("div", { class: "kind-picks", role: "radiogroup", "aria-labelledby": "ns-kind-label", "aria-describedby": "ns-kind-hint" },
+      KIND_ORDER.map((k) => {
+        const r = h("input", { type: "radio", name: kindName, value: k, id: `ns-kind-${k}`, class: "kind-radio" });
+        radios[k] = r;
+        return h("label", { class: "kind-pick", for: r.id }, r, RE.tile(KINDS[k].art), h("span", null, KINDS[k].label));
+      }));
+    const kindHint = h("span", { class: "field-hint", id: "ns-kind-hint" });
+    const kind = {   // the chosen kind, read and set as the old select was
+      get value() { const on = KIND_ORDER.find((k) => radios[k].checked); return on || "executable"; },
+      set value(k) { for (const key of KIND_ORDER) radios[key].checked = key === k; },
+      dataset: {},
+    };
+    kind.value = given.kind && KINDS[given.kind] ? given.kind : "executable";
+    const kindF = { el: h("fieldset", { class: "field wide kind-field" }, h("legend", { class: "field-label", id: "ns-kind-label" }, "Kind"), kindTiles, kindHint),
+      control: radios[kind.value], hint(text) { kindHint.textContent = text || ""; }, error() {} };
     const path = h("input", { class: "input mono", type: "text", autocomplete: "off", spellcheck: "false", placeholder: "C:\\Users\\you\\Downloads\\app.apk" });
     const url = h("input", { class: "input mono", type: "text", inputmode: "url", autocomplete: "off", spellcheck: "false", placeholder: "https://example.com" });
     const name = h("input", { class: "input", type: "text", maxlength: 120, autocomplete: "off", placeholder: "Filled from the file name" });
@@ -1094,8 +1297,7 @@
       hint: "Paste it as Explorer’s “Copy as path” gives it; quotes are fine. The file stays where it is and REA reads it there." });
     const urlF = field({ id: "ns-url", label: "Website address", control: url,
       hint: "The studio opens this in a browser it controls so REA can observe it. Observing a site loads it over the network, like opening it yourself." });
-    const kindF = field({ id: "ns-kind", label: "Kind", control: kind, hint: KIND_HELP.executable });
-    const nameF = field({ id: "ns-name", label: "Name", control: name, optional: true, hint: "How it shows in the sidebar." });
+    const nameF = field({ id: "ns-name", label: "Name", control: name, optional: true, hint: "How it shows in the menu." });
     const fmtF = field({ id: "ns-format", label: "Format", control: fmt, hint: "Leave this unless REA can’t tell what the file is." });
     const archF = field({ id: "ns-arch", label: "CPU family", control: arch, hint: "Raw binaries need it." });
     const entryF = field({ id: "ns-entry", label: "Entry / load address", control: entry, hint: "In hex. File offset 0 is mapped here." });
@@ -1105,10 +1307,10 @@
     const make = h("button", { class: "btn primary", type: "submit" }, icon("plus", 15), h("span", null, "Add subject"));
     const cancel = h("button", { class: "btn", type: "button", onclick: () => newDialog && newDialog.close() }, "Cancel");
     const form = h("form", { class: "form", novalidate: true },
-      h("div", { class: "fields" }, pathF.el, urlF.el, kindF.el, nameF.el), advanced, problem,
+      h("div", { class: "fields" }, kindF.el, pathF.el, urlF.el, nameF.el), advanced, problem,
       h("div", { class: "modal-foot" }, cancel, make));
 
-    let kindTouched = false, nameTouched = false;
+    let kindTouched = !!given.kind, nameTouched = false;
     const sync = () => {
       const k = kind.value;
       const web = k === "website";
@@ -1131,10 +1333,12 @@
     };
     // A server error stays only until the user changes something it may be about.
     const clearProblem = () => { problem.hidden = true; };
-    kind.addEventListener("change", () => { kindTouched = true; delete kind.dataset.guessed; clearProblem(); sync(); fillName(); });
+    for (const k of KIND_ORDER) {
+      radios[k].addEventListener("change", () => { kindTouched = true; delete kind.dataset.guessed; clearProblem(); sync(); fillName(); });
+    }
     fmt.addEventListener("change", () => { clearProblem(); fmtF.error(""); sync(); });
     name.addEventListener("input", () => { nameTouched = name.value.trim() !== ""; nameF.error(""); });
-    path.addEventListener("input", () => {
+    const takePath = () => {
       pathF.error("");
       clearProblem();
       if (looksLikeUrl(path.value)) {   // a web address in the path box: this is a website subject
@@ -1153,7 +1357,8 @@
       const guess = ext && EXT_KIND[ext.toLowerCase()];
       if (guess && !kindTouched && kind.value !== guess) { kind.value = guess; kind.dataset.guessed = "1"; sync(); }
       fillName();
-    });
+    };
+    path.addEventListener("input", takePath);
     path.addEventListener("blur", () => { const c = cleanPath(path.value); if (c !== path.value) path.value = c; });
     url.addEventListener("input", () => { urlF.error(""); clearProblem(); fillName(); });
     arch.addEventListener("change", () => { archF.error(""); clearProblem(); });
@@ -1162,7 +1367,7 @@
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (make.getAttribute("aria-disabled") === "true") return;
-      for (const f of [pathF, urlF, archF, entryF, nameF, fmtF, kindF]) f.error("");
+      for (const f of [pathF, urlF, archF, entryF, nameF, fmtF]) f.error("");
       problem.hidden = true;
       const k = kind.value;
       const body = { kind: k, name: name.value.trim() };
@@ -1218,7 +1423,7 @@
       if (reply.problems || reply.error || !reply.slug) {
         const lines = reply.problems || [reply.error || "The subject could not be added."];
         // The server names the input at fault when it can: the error goes on that field.
-        const at = { path: pathF, url: urlF, kind: kindF, name: nameF, format: fmtF, architecture: archF, entry_point: entryF }[reply.field];
+        const at = { path: pathF, url: urlF, name: nameF, format: fmtF, architecture: archF, entry_point: entryF }[reply.field];
         if (at && !at.el.hidden) {
           if (advanced.contains(at.el)) advanced.open = true;
           at.error(lines.join(" "));
@@ -1237,10 +1442,16 @@
       else go(enc(slug));
     });
 
+    if (given.text) {
+      if (looksLikeUrl(given.text)) { kind.value = "website"; kindTouched = true; url.value = cleanPath(given.text); }
+      else { path.value = cleanPath(given.text); }
+    }
     sync();
+    if (given.text && !looksLikeUrl(given.text)) takePath(); else fillName();
+    const web = kind.value === "website";
     newDialog = RE.dialog.open({
       title: "New subject", art: "found", body: form, wide: true,
-      initialFocus: path,
+      initialFocus: web ? url : path,
       onClose: () => {
         newDialog = null;
         const pushed = newPushed, target = newTarget;
@@ -1254,8 +1465,9 @@
       },
     });
   }
+  function newSubjectWith(prefill) { newPrefill = prefill; go("~new"); }
 
-  // ---------- one subject: rename, remove ----------
+  // ---------- one subject: its name, REA's analysis settings, remove ----------
   // Remove a subject, asked first: the dialog's Remove subject and its right-click options both come here.
   async function removeSubject(s, done) {
     const ok = await RE.confirm({ title: `Remove ${s.name}?`, danger: true, confirmLabel: "Remove subject",
@@ -1275,12 +1487,14 @@
     const name = h("input", { class: "input", type: "text", value: s.name, maxlength: 120, autocomplete: "off" });
     const nameF = field({ id: "sd-name", label: "Name", control: name });
     const where = isWeb(s) ? s.url : s.path;
+    const rec = record.slug === s.slug && record.value ? record.value : null;
     const target = h("div", { class: "field wide" }, h("span", { class: "field-label", id: "sd-target-label" }, isWeb(s) ? "Website address" : "Target file"),
       h("div", { class: "readonly", "aria-labelledby": "sd-target-label", role: "group" }, h("code", null, where || "—"),
-        where ? RE.copyButton(where, isWeb(s) ? "Copy the address" : "Copy the path") : null));
+        where ? RE.copyButton(where, isWeb(s) ? "Copy the address" : "Copy the path") : null),
+      rec && rec.created ? h("span", { class: "field-hint" }, "Added ", h("time", { datetime: rec.created, title: RE.fmt.full(rec.created) }, RE.fmt.full(rec.created))) : null);
     const save = h("button", { class: "btn primary", type: "submit" }, "Save name");
     let d = null;
-    const form = h("form", { class: "form", novalidate: true }, h("div", { class: "fields" }, nameF.el, target),
+    const form = h("form", { class: "form sd-section", novalidate: true }, h("div", { class: "fields" }, nameF.el, target),
       h("div", { class: "modal-foot" }, h("button", { class: "btn", type: "button", onclick: () => d.close() }, "Close"), save));
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1296,12 +1510,15 @@
       RE.refresh();
     });
     name.addEventListener("input", () => nameF.error(""));
+    // REA's analysis settings, for this subject's engine (js/panels.js), when its page is the one built
+    const analysis = state.slug === s.slug && RE.panels && RE.panels.analysisFor ? RE.panels.analysisFor(s.slug) : null;
     const remove = h("button", { class: "btn danger", type: "button" }, icon("trash", 14), h("span", null, "Remove subject"));
     remove.addEventListener("click", () => removeSubject(s, () => d.close()));
     const danger = h("div", { class: "danger-zone" },
       h("div", null, h("b", null, "Remove this subject"),
         h("p", null, "Forgets its conversation, findings and work folder on this PC. The target itself is left as it is.")), remove);
-    d = RE.dialog.open({ title: "Subject settings", art: kindOf(s).art, body: [form, danger], initialFocus: name });
+    d = RE.dialog.open({ title: "Subject settings", art: kindOf(s).art, body: [form, analysis ? analysis.el : null, danger], wide: !!analysis, initialFocus: name,
+      onClose: () => { if (analysis) analysis.dispose(); } });
   }
 
   // ---------- theme ----------
@@ -1311,7 +1528,7 @@
     const btn = $("themeBtn");
     const label = dark ? "Switch to light theme" : "Switch to dark theme";
     const key = dark ? "sun" : "moon";
-    if (btn.dataset.icon !== key) { btn.dataset.icon = key; put(btn, icon(key, 16)); }
+    if (btn.dataset.icon !== key) { btn.dataset.icon = key; put(btn, icon(key, 17)); }
     setAttr(btn, "aria-label", label);
     setAttr(btn, "title", label);
     const choice = window.studioTheme.get();
@@ -1344,7 +1561,8 @@
     ["Alt+N", "New subject"],
     ["Ctrl+/", "Ask Claude about the open subject"],
     ["Alt+↑ / Alt+↓", "Previous or next subject"],
-    ["Shift+F10", "The options a right-click gives, for the subject, finding, tool or row in focus"],
+    ["Esc", "Close the finding open beside the list"],
+    ["Shift+F10", "The options a right-click gives, for the subject, finding, question, tool or row in focus"],
     ["Enter", "Send your question (in the Ask box)"],
     ["Shift+Enter", "New line (in the Ask box)"],
     ["↑", "Bring back your last question (in an empty Ask box)"],
@@ -1383,21 +1601,35 @@
     if (!mod && !e.altKey && e.key === "?" && !isTyping(e.target)) { e.preventDefault(); showShortcuts(); }
   });
 
-  // Actions other modules (the palette) can call.
+  // Actions other modules (the palette, the subject's page) can call.
   RE.shell = { newSubject: () => go("~new"), toggleTheme, toggleAssist: () => toggleAssist(), focusAsk, stopRun, showShortcuts,
     openEngine, closeEngine, chooseWorkflow, runWorkflow, assistOpen: () => assistOpen };
 
   // ---------- wire up ----------
   for (const [id, name, size] of [
-    ["emptyNew", "plus", 16], ["showAssist", "sparkle", 15],
-    ["assistClear", "trash", 15], ["hideAssist", "panel", 15], ["sendBtn", "send", 16],
-    ["stopBtn", "stop", 13], ["sideNote", "lock", 13],
-    ["subjectSettings", "gear", 17], ["setupFoot", "alert", 14], ["openPalette", "search", 15], ["shortcutsBtn", "keyboard", 16],
-    ["workflowBtn", "flow", 14],
-  ]) { const el = $(id); if (el) el.prepend(icon(name, size)); }
+    ["showAssist", "sparkle", 15], ["assistClear", "trash", 16], ["hideAssist", "panel", 16], ["sendBtn", "send", 16],
+    ["stopBtn", "x", 14], ["sideNote", "info", 14], ["honestMark", "info", 18],
+    ["subjectSettings", "gear", 18], ["setupFoot", "alert", 14], ["openPalette", "search", 15], ["shortcutsBtn", "keyboard", 17],
+    ["workflowBtn", "route", 14], ["emptyNew", "plus", 15], ["dropMark", "folder", 18],
+  ]) { const el = $(id); if (el && name) el.prepend(icon(name, size)); }
 
   $("newSubject").addEventListener("click", () => go("~new"));
-  $("emptyNew").addEventListener("click", () => go("~new"));
+  $("firstDrop").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("firstPath").value.trim();
+    $("firstPath").value = "";
+    newSubjectWith(text ? { text } : {});
+  });
+  $("firstKinds").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-kind]");
+    if (b) newSubjectWith({ kind: b.dataset.kind });
+  });
+  $("benchCheck").addEventListener("click", async () => {
+    if ($("benchCheck").getAttribute("aria-disabled") === "true") return;
+    await RE.post("/api/check", {});
+    RE.announce("Checking again.");
+    RE.refresh();
+  });
   $("openTools").addEventListener("click", () => go("~tools"));
   $("openSettings").addEventListener("click", () => go("~settings"));
   $("setupFoot").addEventListener("click", () => go("~settings"));
@@ -1442,6 +1674,8 @@
   // Skip links move focus without touching the address (the hash is the router's).
   $("skip").addEventListener("click", (e) => { e.preventDefault(); $("main").focus(); });
   $("skipAsk").addEventListener("click", (e) => { e.preventDefault(); focusAsk(); });
+  // the trail's ladders come in as the findings they match are read
+  RE.on("findings", (data) => { if (data && data.slug === assist.slug) redrawTrails(); });
 
   window.studioTheme.onChange(themeSync);
   themeSync();
@@ -1455,14 +1689,14 @@
       limits: attachLimits, blocked: () => !!blockReason() });
     $("attachBtn").addEventListener("click", () => { const why = blockReason(); if (why) RE.announce(why, "assertive"); });
   }).catch((err) => console.error("Attachments could not load:", err));
-  // The studios' shared look (static/brand.js: its stickers and its motion) is a module too. Once both are in (or have
-  // failed: the page works without either), the menu's own marks, Ask Claude's and the empty page's are set, and the
-  // first poll draws the rest.
+  // The studios' shared script (static/brand.js) gives the stickers and the right-click options. It is a module too.
+  // Once both are in (or have failed: the page works without either), the menu's own stickers and Ask Claude's are set,
+  // and the first poll draws the rest.
   const brandIn = import("/static/brand.js").then((mod) => { RE.brand = mod; })
-    .catch((err) => console.error("The shared look's script could not load:", err));
+    .catch((err) => console.error("The shared script could not load:", err));
   Promise.all([attachIn, brandIn]).finally(() => {
     for (const [id, name] of [["newSubject", "found"], ["openTools", "tools"], ["openSettings", "settings"]]) {
-      $(id).prepend(h("span", { class: "nav-mark", "aria-hidden": "true" }, art(name)));
+      $(id).prepend(RE.tile(name));
     }
     // Right-click options (brand.js menu) on a subject in the list, a reply of Claude's, and a file waiting to be sent
     // (its × is attach.js's own remove, given its place among the chips).
@@ -1475,7 +1709,6 @@
       } }] : []));
     }
     put($("assistMark"), art("chat"));
-    put($("emptyMark"), art("subject", "floats"));
     refresh();
   });
 })();

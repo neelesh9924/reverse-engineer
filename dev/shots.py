@@ -1,16 +1,17 @@
 """Take the README's screenshots of the studio on stand-ins (dev/demo_server.py).
 
-Headless Chrome or Edge with a throwaway profile is driven over DevTools (dev/cdp.py). Nothing
-real runs: the demo uses the stand-in engine, Claude and browser. Pictures go to docs/img/
-(or the folder given).
+Headless Chrome or Edge with a throwaway profile is driven over DevTools (dev/cdp.py), at the owner's window: 1536 × 830
+CSS px at Windows' 125% (so a picture is 1920 × 1038). Nothing real runs: the demo uses the stand-in engine, Claude and
+browser, and its subjects are made up. Pictures go to docs/img/ (or the folder given).
 
-Before every capture, the page's text, field values, placeholders and tooltips are scrubbed of
-this PC's details: the Windows user name, the home folder, this project's folder and the demo's
-temporary folder are swapped for neutral stand-ins (C:\\Users\\you, C:\\src\\reverse-engineer,
-C:\\demo). A capture is refused while any of them is still on the page.
+Before every capture, the page's text, field values, placeholders and tooltips are scrubbed of this PC's details: the
+Windows user name, the home folder, this project's folder and the demo's temporary folder are swapped for neutral
+stand-ins (C:\\Users\\you, C:\\src\\reverse-engineer, C:\\demo). A capture is refused while any of them is still on the
+page.
 
-Run from the project root:  py -3 dev/shots.py [out-folder]
+Run from the project root:  py -3 dev/shots.py [out-folder] [--port N]
 """
+import argparse
 import getpass
 import json
 import os
@@ -29,6 +30,13 @@ import demo_server  # noqa: E402
 
 NEUTRAL_HOME = "C:\\Users\\you"
 NEUTRAL_USER = "you"
+WIDTH, HEIGHT, SCALE = 1536, 830, 1.25   # the owner's maximised window at Windows' 125%
+
+# The workflow Claude (the stand-in) follows while a picture is taken: its REA calls, in order; the last one takes a
+# while on the demo's engine, so the picture shows Claude on it.
+WORKFLOW_CALLS = [("search_android_classes", {"query": "Sync"}), ("inspect_android_class", {"class": "SyncClient"}),
+                  ("procedure_pseudo_code", {"procedure": "SyncClient.baseUrl"}), ("get_call_graph", {"address": "SyncClient.baseUrl"}),
+                  ("find_xrefs_to_name", {"name": "FLAVOR"})]
 
 
 def _variants(path):
@@ -147,11 +155,16 @@ def scrub_script(demo_tmp):
     return SCRUB_JS.replace("__CONFIG__", json.dumps(config))
 
 
+# The page at rest for a picture: finished motion finished, scroll positions kept.
+SETTLE = "document.getAnimations().forEach((a) => { try { if (a.effect && a.effect.getComputedTiming().iterations !== Infinity) a.finish(); } catch {} })"
+
+
 def shot(page, path, attempts=3):
     """Scrub, check nothing private is left, capture, and check again (a re-render between the
     check and the capture would otherwise slip through). Refuses rather than write a leak."""
     for _ in range(attempts):
         page.evaluate("window.__scrub && window.__scrub()")
+        page.evaluate(SETTLE)
         page.pump(0.3)
         leaks = page.evaluate("window.__leaks ? window.__leaks() : ['the scrubber is not installed']")
         if leaks:
@@ -170,11 +183,66 @@ def wait(page, condition, timeout=15, after=0.8):
         print(f"  (gave up waiting for: {condition})")
 
 
-def main():
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "img"
+def size(page, width=WIDTH, height=HEIGHT, scale=SCALE):
+    page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": scale, "mobile": False})
+
+
+def theme(page, which):
+    page.evaluate(f"window.studioTheme.set({json.dumps(which)})")   # headless reports a dark system theme
+    wait(page, f"document.documentElement.dataset.theme === {json.dumps(which)}", after=0.4)
+
+
+def go(page, hash_):
+    page.evaluate(f"location.hash = {json.dumps(hash_)}")
+    page.pump(0.6)
+
+
+def open_finding(page, title):
+    """The newest finding with this title, open beside the list."""
+    wait(page, "document.querySelectorAll('#subjectPage .frow').length >= 3")
+    page.evaluate(f"(() => {{ const b = [...document.querySelectorAll('#subjectPage .frow-btn')].find((x) => x.querySelector('.t b')"
+                  f" && x.querySelector('.t b').textContent === {json.dumps(title)}); if (b) b.click(); }})()")
+    wait(page, "!document.querySelector('#subjectPage .fd').hidden")
+
+
+def start_workflow(page, slug):
+    """Claude (the stand-in) on one of REA's workflows, its last call still running on the demo's engine."""
+    os.environ["FAKE_CLAUDE_TOOL"] = ",".join(name for name, _ in WORKFLOW_CALLS)
+    os.environ["FAKE_CLAUDE_ARGS"] = json.dumps([arguments for _, arguments in WORKFLOW_CALLS])
+    page.evaluate(f"RE.post('/api/ask', {{ slug: {json.dumps(slug)}, text: 'Run Investigate a feature on the sync: where does the app decide which server to use?',"
+                  " prompt: { name: 'investigate_feature', arguments: { feature: 'how the sync picks its server' } } }).then(() => RE.refresh())")
+    wait(page, f"RE.state.job && RE.state.job.status === 'running' && (RE.state.job.activity || []).filter((x) => x.tool).length >= {len(WORKFLOW_CALLS)}",
+         timeout=40, after=2.5)
+
+
+def stop_workflow(page):
+    page.evaluate("RE.post('/api/stop', {}).then(() => RE.refresh())")
+    wait(page, "!(RE.state.job && RE.state.job.status === 'running')", timeout=40)
+    for key in ("FAKE_CLAUDE_TOOL", "FAKE_CLAUDE_ARGS"):
+        os.environ.pop(key, None)
+
+
+def long_run(page):
+    """A long call from the Tools page (the demo's Decompile All, reporting how far it is), left running."""
+    go(page, "~tools/decompile_all")
+    run = "document.querySelector('#toolsPage button[aria-label=\"Run Decompile All\"]')"
+    wait(page, f"{run} && {run}.getClientRects().length > 0 && document.querySelector('#tool-decompile_all-body input').value")
+    page.evaluate(f"{run}.click()")
+    wait(page, "!!document.querySelector('#confirmRun, dialog[open]')", timeout=5, after=0.2)
+    page.evaluate("(() => { const d = document.querySelector('dialog[open]'); if (!d) return;"
+                  " const yes = [...d.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Run it'); if (yes) yes.click(); })()")
+    wait(page, "!!document.querySelector('#tlRuns .run .pbar:not(.unknown)')", timeout=20, after=1.2)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Take the README's screenshots of the studio on stand-ins.")
+    parser.add_argument("out", nargs="?", default=str(ROOT / "docs" / "img"), help="the folder for the pictures (default docs/img)")
+    parser.add_argument("--port", type=int, default=0, help="the demo's port on 127.0.0.1 (default: any free port)")
+    args = parser.parse_args(argv)
+    out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="reverse-engineer-shots-"))
-    httpd = demo_server.build(tmp)
+    httpd = demo_server.build(tmp, args.port)
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     from app import config
 
@@ -182,9 +250,11 @@ def main():
     if not chrome:
         demo_server.stop(httpd)
         raise SystemExit("Chrome or Edge is needed for screenshots.")
+    app = httpd.demo["app"]
     try:
-        with cdp.Browser(chrome) as browser:
+        with cdp.Browser(chrome, WIDTH, HEIGHT) as browser:
             page = browser.page()
+            size(page)
             page.call("Page.enable")
             page.call("Runtime.enable")
             script = scrub_script(tmp)
@@ -192,39 +262,63 @@ def main():
             page.navigate(f"{base}/auth?token={demo_server.TOKEN}")
             wait(page, "document.querySelectorAll('#list .nav-item, #list li').length >= 3")
             page.evaluate(script)   # in case the page loaded before the script was registered
-            page.evaluate(f"location.hash = {json.dumps(httpd.demo['app'])}")
-            wait(page, "document.querySelector('#subjectPage:not([hidden]) .ev')")
-            page.evaluate("window.studioTheme.set('light')")   # headless reports a dark system theme
-            wait(page, "document.documentElement.dataset.theme === 'light'")
+            go(page, app)
+            wait(page, "document.querySelectorAll('#subjectPage .frow').length >= 5 && document.querySelectorAll('#subjectPage .uq-item').length >= 3", timeout=30)
+            theme(page, "light")
             shot(page, out / "subject-light.png")
-
-            page.evaluate("window.studioTheme.set('dark')")
-            wait(page, "document.documentElement.dataset.theme === 'dark'")
+            theme(page, "dark")
             shot(page, out / "subject-dark.png")
-            page.evaluate("window.studioTheme.set('light')")
-            wait(page, "document.documentElement.dataset.theme === 'light'")
+            theme(page, "light")
 
-            # The findings list, with the newest finding open.
-            page.evaluate("(() => { const ev = document.querySelector('#subjectPage .ev');"
-                          " if (!ev) return; ev.open = true; ev.scrollIntoView({ block: 'start' }); })()")
-            wait(page, "document.querySelector('#subjectPage .ev[open]')")
+            # a finding open as evidence, while Claude follows one of REA's workflows
+            start_workflow(page, app)
+            open_finding(page, "Procedure Pseudo Code")
+            page.evaluate("document.getElementById('thread').scrollTop = 1e6")
             shot(page, out / "findings.png")
+            stop_workflow(page)
 
-            page.evaluate("location.hash = '~tools'")
-            wait(page, "document.querySelectorAll('#toolsPage .tl-tool').length > 0")
+            # Tools: a search, a tool's form beside the list, a long run with its progress and Cancel
+            long_run(page)
+            page.evaluate("{ const s = document.getElementById('tlSearch'); s.value = 'search strings';"
+                          " s.dispatchEvent(new Event('input', {bubbles: true})); }")
+            page.evaluate("document.querySelector('#toolsPage .tl-toggle[data-name=\"search_strings\"]').click()")
+            page.pump(0.6)
+            page.evaluate("(() => { const i = document.querySelector('#tool-search_strings-body input'); if (i) { i.value = 'staging';"
+                          " i.dispatchEvent(new Event('input', {bubbles: true})); } })()")
             shot(page, out / "tools.png")
-            page.evaluate("location.hash = '~tools/open_binary'")
-            wait(page, "document.querySelector('#toolsPage .tl-tool.open form')")
+            wait(page, "!document.querySelector('#tlRuns .run .spin')", timeout=60, after=0.4)
+
+            # a tool's result under its form
+            go(page, "~tools/read_bytes")
+            run = "document.querySelector('#toolsPage button[aria-label=\"Run Read Bytes\"]')"
+            wait(page, f"{run} && {run}.getClientRects().length > 0")
+            page.evaluate("(() => { const f = document.getElementById('tool-read_bytes-body'); for (const i of f.querySelectorAll('input')) {"
+                          " if (/address/.test(i.id) && !i.value) { i.value = '0x401000'; i.dispatchEvent(new Event('input', {bubbles: true})); } } })()")
+            page.evaluate(f"{run}.click()")
+            wait(page, "!!document.querySelector('#tool-read_bytes-body .tl-run-status.ok, #tool-read_bytes-body .tl-run-status.bad')", timeout=30)
+            page.evaluate("document.querySelector('#tool-read_bytes-body .tl-run').scrollIntoView({ block: 'start' })")
             shot(page, out / "tool-form.png")
 
-            page.evaluate("location.hash = '~settings'")
+            go(page, "~settings")
             wait(page, "document.querySelectorAll('#settingsPage .backend').length > 0", timeout=25)
             shot(page, out / "settings.png")
 
-            page.evaluate("location.hash = '~new'")
+            go(page, app)
+            go(page, "~new")
             wait(page, "document.querySelector('dialog[open]')")
+            page.evaluate("(() => { const p = document.getElementById('ns-path'); p.value = 'D:\\\\builds\\\\pocket-ledger-1.5.0-beta.apk';"
+                          " p.dispatchEvent(new Event('input', {bubbles: true})); })()")
             shot(page, out / "new-subject.png")
+            page.key("Escape", "Escape", 27)
+            wait(page, "!document.querySelector('dialog[open]')", after=0.3)
+
+            # the first start: every sample subject removed (the demo's folder is thrown away after)
+            page.evaluate("Promise.all(RE.state.subjects.map((s) => RE.post('/api/remove', { slug: s.slug }))).then(() => RE.refresh())")
+            wait(page, "!document.getElementById('emptyPage').hidden && document.querySelectorAll('#setupList .setup-row').length >= 4", timeout=20)
+            shot(page, out / "first-start.png")
     finally:
+        for key in ("FAKE_CLAUDE_TOOL", "FAKE_CLAUDE_ARGS"):
+            os.environ.pop(key, None)
         demo_server.stop(httpd)
         shutil.rmtree(tmp, ignore_errors=True)
 

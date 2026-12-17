@@ -7,7 +7,11 @@ Like the real server, it handles requests concurrently: a slow tool call runs on
 while other requests (and notifications/cancelled) are answered. Every tool result carries
 `content[0].text` = the JSON of its structured content, as REA's do.
 
-Run as: python fake_rea.py [anything ...]   (extra args, e.g. a path and "mcp", are ignored.)
+Run as: python fake_rea.py [anything ...]   (extra args, e.g. a path and "mcp", are ignored, save one.)
+With --demo (dev/demo_server.py only) it also lists a few Android tools and answers them, and the tools the demo's
+findings use, with made-up results about a made-up app's release build ("Pocket Ledger"), and starts with a few open
+questions in its unknowns, as REA keeps them; find_xrefs_to_name then takes a while (until cancelled), so a picture can
+show Claude on a step.
 FAKE_REA_BEHAVIOUR:
   slow           each tool call waits 2 s first
   crash          exit on the first tool call
@@ -84,11 +88,123 @@ PROMPTS = [
      "arguments": [{"name": "crash_signal", "description": "The crash signal or message.", "required": True}]},
 ]
 
+DEMO = "--demo" in sys.argv[1:]
+
+# ---- the demo's made-up app: Pocket Ledger, a developer's own budgeting app, checked in its release build ----
+_ANDROID = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
+_APKTOOL = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True}
+DEMO_TOOLS = [
+    _tool("inspect_android_package", {"target_path": _S}, annotations=_ANDROID, description="The package's manifest, flavours and permissions."),
+    _tool("inspect_apk_signature", {"target_path": _S}, annotations=_ANDROID, description="The APK's signing schemes and certificates."),
+    _tool("search_strings", {"pattern": _S, "mode": {"type": "string", "enum": ["literal", "regex"]}}, ["pattern"], _ANDROID,
+          "Every string the provider reports, matched literally or by a pattern."),
+    _tool("search_android_classes", {"query": _S}, ["query"], _ANDROID, "Classes whose names match."),
+    _tool("inspect_android_class", {"class": _S}, ["class"], _ANDROID, "One class: its fields, methods and where it is used."),
+    _tool("trace_android_references", {"name": _S}, ["name"], _ANDROID, "Where a field or method is read or called."),
+    _tool("find_xrefs_to_name", {"name": _S}, ["name"], _ANDROID, "Cross-references to a name."),
+    _tool("decode_android_resources", {"target_path": _S}, annotations=_APKTOOL, description="The app's resources, decoded through apktool."),
+]
+# REA's workflow for its open questions (the demo's Still open offers Audit with Claude with it)
+DEMO_PROMPTS = [
+    {"name": "audit_residual_unknowns", "title": "Audit residual unknowns",
+     "description": "Review the open questions against the retained evidence, without closing any that are unanswered.",
+     "arguments": [{"name": "audit_scope", "description": "The decision or risk the audit must support.", "required": True},
+                   {"name": "unknown_id", "description": "One open question to audit; omit for all.", "required": False}]},
+]
+if DEMO:
+    TOOLS = TOOLS + DEMO_TOOLS
+    PROMPTS = PROMPTS + DEMO_PROMPTS
+
+_SYNC_CLIENT = """package com.example.pocketledger.sync;
+
+public final class SyncClient {
+  static final String PROD = "https://api.example.com/v2";
+  static final String STAGING = "https://staging.example.com/v2";
+
+  public static String baseUrl() {
+    if (BuildConfig.FLAVOR.equals("qa")) return STAGING;
+    return PROD;
+  }
+
+  public Response push(Ledger ledger) {
+    return http.post(baseUrl() + "/ledgers", ledger.toJson());
+  }
+}
+"""
+# tool -> (its evidence id, its confidence, its limitations, whether it holds text from the target, its result)
+DEMO_RESULTS = {
+    "inspect_apk_signature": ("ev_e4b2d8a0", "observed", [], False, {
+        "schemes": {"v1": False, "v2": True, "v3": True},
+        "signer": {"subject": "CN=Pocket Ledger Release, O=Example", "sha256": "4f1c9e07b2d84a6c15e39f0a7d2c8b61e5f40a3d97c2b18e6f05a4d3c2b1a07b"}}),
+    "list_strings": ("ev_5e2a91c0", "observed", ["A summary: the first 6 of 4,812 strings. Ask for detail complete to see them all."], True, {
+        "total": 4812, "strings": [
+            {"value": "https://api.example.com/v2", "where": "classes.dex"},
+            {"value": "https://staging.example.com/v2", "where": "classes.dex"},
+            {"value": "Pocket Ledger", "where": "resources.arsc"},
+            {"value": "Export this month as CSV", "where": "resources.arsc"},
+            {"value": "ledger.db", "where": "classes.dex"},
+            {"value": "Debug menu", "where": "resources.arsc"}]}),
+    "inspect_android_package": ("ev_3b71d04e", "observed", [], False, {
+        "package": "com.example.pocketledger", "version_name": "1.4.2", "version_code": 142, "min_sdk": 26, "target_sdk": 34,
+        "build_flavors_seen": ["release", "qa"], "permissions": ["android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"],
+        "debuggable": False}),
+    "search_strings": ("ev_a41c7f92", "observed", ["It matches text as stored. A string the app builds while it runs would not show."], True, {
+        "matches": [{"value": "https://staging.example.com/v2", "where": "classes.dex", "offset": "0x0004a1f0"}]}),
+    "trace_android_references": ("ev_9d03be17", "inferred", [
+        "Reflection and resources are not followed.",
+        "Which flavour a build was made with is set by its Gradle files, which are not in the APK."], False, {
+        "name": "BuildConfig.FLAVOR", "references": [
+            {"from": "com.example.pocketledger.sync.SyncClient.baseUrl()", "kind": "read"},
+            {"from": "com.example.pocketledger.ui.DebugMenu.isEnabled()", "kind": "read"}]}),
+    "procedure_pseudo_code": ("ev_77d0e6a4", "derived", ["Decompiled code can differ from the source; names come from the build’s own symbols."], True, {
+        "procedure": "SyncClient.baseUrl", "language": "java", "pseudo_code": _SYNC_CLIENT}),
+    "get_call_graph": ("ev_c08f5531", "derived", [], False, {
+        "root": "SyncWorker.doWork", "edges": [["SyncWorker.doWork", "SyncClient.push"], ["SyncClient.push", "SyncClient.baseUrl"],
+                                               ["SyncClient.baseUrl", "BuildConfig.FLAVOR"]]}),
+    "inspect_android_class": ("ev_19be20c3", "observed", [], True, {
+        "class": "com.example.pocketledger.data.LedgerStore", "methods": ["openDatabase()", "rotateKey()", "close()"],
+        "reads": ["AndroidKeyStore: ledger_key"]}),
+    "search_android_classes": ("ev_c3f21a07", "observed", [], False, {
+        "classes": ["com.example.pocketledger.ui.DebugMenu", "com.example.pocketledger.ui.DebugMenuActivity"]}),
+    "decode_android_resources": ("ev_6a0d33f9", "observed", [], True, {
+        "strings": {"app_name": "Pocket Ledger", "export_csv": "Export this month as CSV", "debug_menu": "Debug menu"}}),
+}
+# REA's residual unknowns, as the demo's engine starts with them (record_unknown's shape, list_unknowns' items)
+DEMO_UNKNOWNS = [
+    {"question": "Can the release flavour reach the staging URL?", "status": "investigating", "severity": "high", "domain": "network",
+     "required_confidence": "observed", "supporting_evidence_ids": ["ev_a41c7f92", "ev_77d0e6a4"], "contradicting_evidence_ids": []},
+    {"question": "Is analytics started before the user agrees?", "status": "open", "severity": "medium", "domain": "privacy",
+     "supporting_evidence_ids": [], "contradicting_evidence_ids": []},
+    {"question": "Does the release build log request bodies?", "status": "open", "severity": "low", "domain": "privacy",
+     "supporting_evidence_ids": [], "contradicting_evidence_ids": []},
+    {"question": "Which class writes the local database key?", "status": "resolved", "severity": "medium", "domain": "storage",
+     "supporting_evidence_ids": ["ev_19be20c3"], "contradicting_evidence_ids": [],
+     "resolution": {"disposition": "verified", "rationale": "LedgerStore.openDatabase() writes it, with a key it reads from the Android keystore.",
+                    "evidence_ids": ["ev_19be20c3"]}},
+    {"question": "Is the debug menu removed from release?", "status": "contradicted", "severity": "medium", "domain": "build",
+     "supporting_evidence_ids": ["ev_c3f21a07"], "contradicting_evidence_ids": ["ev_0b9e44d2"]},
+]
+
+
+def demo_result(name, args, meta):
+    """A made-up result for the demo's app, shaped as REA's Evidence envelope."""
+    evidence_id, confidence, limits, untrusted, result = DEMO_RESULTS[name]
+    provider = "jadx" if name in ("procedure_pseudo_code", "inspect_android_class", "search_android_classes", "get_call_graph",
+                                  "trace_android_references") else "apktool" if name == "decode_android_resources" else "rea-android"
+    structured = {"evidence_id": evidence_id, "operation": name, "predicate_type": f"android.{name}", "provider": {"name": provider},
+                  "parameters": args, "raw_result": {"echo": args}, "normalized_result": result, "confidence": confidence,
+                  "authority": "shipped-artifact", "limitations": limits}
+    return result_of(structured, UNTRUSTED if untrusted else None)
+
+
 _out = threading.Lock()
 _cancels = {}            # request id -> Event
 _cancels_lock = threading.Lock()
 _state = {"target": None, "frida": 0, "frida_open": set(), "unknowns": {},
           "settings": {"ghidra.decompile_timeout_seconds": 60}}
+if DEMO:
+    for _n, _u in enumerate(DEMO_UNKNOWNS, 1):
+        _state["unknowns"][f"unk_{_n}"] = {"unknown_id": f"unk_{_n}", "revision": 1, **_u}
 _state_lock = threading.Lock()
 
 
@@ -146,16 +262,34 @@ def decompile_all(mid, args, meta):
                     return None
                 return error_result("cancelled", "cancelled", "Cancelled.", True)
             if token is not None:
-                send({"jsonrpc": "2.0", "method": "notifications/progress",
-                      "params": {"progressToken": token, "progress": step,
-                                 "message": f"decompile: {step} of {steps} steps"}})
+                params = {"progressToken": token, "progress": step, "message": f"decompile: {step} of {steps} steps"}
+                if DEMO:
+                    params["total"] = steps   # the demo's long run shows how far it is
+                send({"jsonrpc": "2.0", "method": "notifications/progress", "params": params})
         return result_of(evidence("decompile_all", args, {"summary": "decompiled", "functions": 3}, meta))
     finally:
         with _cancels_lock:
             _cancels.pop(mid, None)
 
 
+def slow_xrefs(mid, name, args, meta):
+    """The demo's find_xrefs_to_name: it takes a while (up to two minutes), so a picture can show Claude on it."""
+    with _cancels_lock:
+        cancel = _cancels.setdefault(mid, threading.Event())
+    try:
+        if cancel.wait(120):
+            return error_result("cancelled", "cancelled", "Cancelled.", True)
+        return result_of(evidence(name, args, {"references": []}, meta))
+    finally:
+        with _cancels_lock:
+            _cancels.pop(mid, None)
+
+
 def tool_result(mid, name, args, meta):
+    if DEMO and name == "find_xrefs_to_name":
+        return slow_xrefs(mid, name, args, meta)
+    if DEMO and name in DEMO_RESULTS:
+        return demo_result(name, args, meta)
     if name == "decompile_all":
         return decompile_all(mid, args, meta)
     if name == "open_binary":
@@ -297,6 +431,9 @@ def handle(message):
         args = params.get("arguments") or {}
         texts = {"investigate_feature": f"Investigate the feature: {args.get('feature', '')}",
                  "trace_crash": f"Trace the crash: {args.get('crash_signal', '')}"}
+        if DEMO:
+            texts["audit_residual_unknowns"] = f"Audit the open questions for: {args.get('audit_scope', '')}"
+
         if params.get("name") not in texts:
             send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "No such prompt."}})
         else:

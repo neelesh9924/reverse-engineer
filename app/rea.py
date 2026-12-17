@@ -143,6 +143,7 @@ class ReaEngine:
         self._log = log or (lambda *_: None)
         self._command = command   # tests run a stand-in engine through the same code
         self.session = ""         # a new id at each start, so findings can say which engine run made them
+        self.since = 0.0          # when it answered its handshake (seconds since the epoch), so the page can say how long it has run
         self._proc = None
         self._job = None
         self._next_id = 1
@@ -204,6 +205,7 @@ class ReaEngine:
         except EngineError:
             self.close()
             raise
+        self.since = time.time()
         self._emit("engine", {"state": "running", "session": self.session})
         return self._initialize_result
 

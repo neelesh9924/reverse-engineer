@@ -52,6 +52,47 @@ has the security model.
   its box, Found by itself beside the name (Not found when nothing was), and Find it once the box
   is emptied. A box left as found is saved empty, so it stays the studio's to find
   (`settings.js` `foundParts`, `asSaved`).
+- **Reverse Engineer's own look: the case on a bench** (the owner, 17 Dec 2026, on the sample made
+  from what the studio is for: "Build it"). The calm look of 11 Dec stood "below the baseline, so
+  plain"; on 15 Dec a build that copied a reference drew "what is your work then as an AI
+  agent!?", and its sizes "wtf is this font scale?". So the page comes from the studio's own job,
+  a case built from evidence, and a reference lends its qualities, never its shapes:
+  - A subject's page is the case: What's established (the findings in `evidence.jsonl`, with the
+    chips All, Observed, Derived, Inferred and From the target, Search, Report and the evidence
+    bundles in its head) beside Still open (REA's unknowns from `list_unknowns`: counts by status
+    that filter, each question with its severity, its evidence for and against, Verify, Audit with
+    Claude, and Record), with Next under it (the quick actions and REA's workflows). A finding
+    opens beside the list, drawn as evidence: provider, authority, evidence id and when; the red
+    line when it holds text from the target; its result (code as numbered lines); its limits; and
+    Bears on, the open questions whose evidence names it.
+  - REA keeps its unknowns in its running engine only and drops them when it closes, so with the
+    engine closed Still open says so plainly, with Start engine and Import a bundle. It never shows
+    a list from before as current: a kept copy would drift from REA's and could contradict it.
+  - REA's confidence is a ladder of three bars, its word nearby (observed three, green; derived
+    two, blue; inferred one, violet; the word shown on chips and rows, the tooltip and name where
+    a row is narrow): shape and words carry it, never colour alone. Red marks only text from the
+    target, blocked and contradicted. The accent is amber, `#b4530a` (dark `#f2a14a`); filled, as
+    the main action and where you are in the menu, it stays a deep amber in both themes, so white
+    words read on it.
+  - What Claude ran: an answer ends with the tools it ran, each matched to the finding it recorded
+    by the tool, its arguments and the time (`RE.matchSteps`; a step keeps both, `Job.add`), never
+    guessed: a step with no such finding shows no ladder.
+  - The bench under the head: REA and its version (lit while its engine runs; it opens REA's
+    session), the backends this kind of subject needs, on or off, a debug session as an
+    instrument with Status and Close, and whether Claude may change state.
+  - Tools: each tool's reach as REA marks it (read-only, may reach outside, changes state), its form
+    beside the list, the runs on the subject under the list (held at the view's foot) with
+    progress and Cancel. The first start: the kinds as tiles, a paste box, the bench as this PC
+    has it, and what leaves the PC.
+  - Plus Jakarta Sans (`static/fonts`, OFL, Job Studio's files; NOTICE.md). Sized for the owner's
+    screen, 1536×830 CSS px at Windows' 125% (look with Playwright's viewport 1536×830 and
+    deviceScaleFactor 1.25): words 14 px, page titles 24, buttons and fields 36 (small 30, extra
+    small 24), no words under 11 or over 24. Every colour a plain hex in `app.css`'s one table,
+    light and dark.
+  - Checked by `tests/test_look.py` (no browser, so CI runs it) and `tests/test_ui.py` (the case's
+    two columns, Still open closed, the ladders, the trail's matching, Bears on, the bench, the
+    reach, the first start, AA in both themes, focus at every stop, no holes at 1356, 1536 and
+    1600 px, the type scale).
 - **Tests only grow.** Never delete, skip or weaken a failing test to make a run pass: fix the
   code, or, if the test itself looks wrong, stop and ask the user first. CI's "Test count guard"
   fails a green run with fewer tests than the repo variable `MIN_TESTS` (268 when it was set up).
@@ -71,7 +112,8 @@ has the security model.
 - `app/claude.py`: `ClaudeRunner` (`prefix=` lets tests inject a stand-in), the run command and its
   permissions, the system prompt (studio preamble + REA's instructions), stream-json parsing.
 - `app/assistant.py`: one Claude job at a time, the conversation, and turning tool results into
-  findings (`entry_for`). `app/evidence.py`: findings on disk, per subject.
+  findings (`entry_for`); a run's steps keep each REA call's tool and arguments (`Job.add`), for
+  What Claude ran. `app/evidence.py`: findings on disk, per subject.
 - `app/catalog.py`: reads REA's built `dist/mcp-catalog.json` and groups the tools (`_RULES`).
 - `app/attachments.py`, `static/attach.js`, `static/attach.css` and `tests/test_attachments.py` are
   SHARED byte for byte with sibling studios: never edit a copy here alone; change it in one studio,
@@ -84,21 +126,23 @@ has the security model.
   subject's browser, Windows job objects.
 - `static/`: `index.html`, `app.js` (the shell), `settings.js`, `theme.js`, and `js/` modules that
   share `window.RE` (`core.js`, `markdown.js`, `evidence.js`, `forms.js`, `tools.js`,
-  `panels.js`, `palette.js`), styles in `brand.css` (first), then `app.css` and `css/`.
-- `static/brand.css`, `static/brand.js`, `static/fonts/`, `docs/the-look.md` and
-  `dev/brand_tokens.py` are the look this studio SHARES byte for byte with its sibling studios
-  (the colours, the menu's ground, the controls, dialogs and toasts, and the bar's pieces):
-  never edit a copy here alone; change it in one studio, then copy it to all. Read
-  `docs/the-look.md` before changing the page: it is the bar every page clears. `static/app.css`
-  and `static/css/` hold this studio's own parts and layout, and `static/art/` its stickers,
-  drawn in the studios' one style. `brand.js` is a module, so `app.js` brings it in by
-  `import()` before its first drawing, as it does `attach.js`, and keeps it as `RE.brand`;
-  `RE.art(name)` draws a sticker. A sticker sits inside its band, clear of the band's edge,
-  and no decorative motion runs on past five seconds (`tests/test_look.py`, and in a browser
-  `tests/test_ui.py`).
-- `dev/`: `demo_server.py` (the studio on stand-ins with sample data), `shots.py` (README
-  screenshots, scrubbed of the user's name and folders), `cdp.py` (a small DevTools client),
-  `brand_tokens.py` (the shared look's colour table and its contrast check).
+  `panels.js`, `palette.js`). Styles: `app.css` (the look: its colour table, the face, the shell,
+  the controls) and `css/` (`render.css` results, `tools.css`, `panels.css` the case), then
+  `attach.css`.
+- `static/brand.css`, `static/brand.js`, `static/fonts/` (Bricolage, Caveat), `docs/the-look.md`
+  and `dev/brand_tokens.py` are the studios' shared look, kept here byte for byte as their one
+  copy: never edit a copy here alone; change them only as all the studios change. This studio no
+  longer loads `brand.css` or follows the-look.md's floods, stamps and bands; `brand.js` gives
+  the stickers and the right-click options (`menu`) alone. It is a module, so `app.js` brings it
+  in by `import()` before its first drawing, as it does `attach.js`, and keeps it as `RE.brand`;
+  `RE.art(name)` draws a sticker and `RE.tile(name)` its tile. `static/art/` holds the stickers,
+  drawn in the studios' one style; each sits flat in a tile (the first start's own picture stands
+  on its own), and no decorative motion runs on past five seconds (`tests/test_look.py`, and in a
+  browser `tests/test_ui.py`).
+- `dev/`: `demo_server.py` (the studio on stand-ins with made-up subjects, among them an APK,
+  Pocket Ledger, on `fake_rea.py --demo`), `shots.py` (README screenshots at 1536×830 and 125%,
+  scrubbed of the user's name and folders), `cdp.py` (a small DevTools client), `brand_tokens.py`
+  (the shared look's colour table and its contrast check).
 
 ## Working here (Windows)
 

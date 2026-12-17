@@ -20,6 +20,7 @@ MAX_STEPS = 50             # run steps saved on the final message
 MAX_ASK = 50000            # characters in one question
 MAX_TEXT = 200000          # content text kept on a finding that has no structured result
 MAX_ARGUMENT = 4000        # characters in one workflow argument
+MAX_STEP_ARGUMENTS = 4000  # characters of JSON a step keeps of the arguments Claude gave a REA tool (more: none kept)
 # Files sent with one question: they come as base64 in the request, which the server caps at
 # 16 MB (server.MAX_BODY), so 11 MB of files in all. The page reads these from /api/state.
 ATTACH_LIMITS = {"file": 11 * attachments.MB, "message": 11 * attachments.MB, "count": 12}
@@ -42,8 +43,20 @@ class Job:
     def seconds(self):
         return int(time.monotonic() - self.started)
 
-    def add(self, text, detail=""):
-        self.activity.append({"at": time.strftime("%H:%M:%S"), "text": text, "detail": detail})
+    def add(self, text, detail="", call=None):
+        """One line of the run's activity. A call to one of REA's tools (claude.rea_call) also keeps the tool's
+        name and the arguments Claude gave it, so the page can find the finding that call recorded; arguments
+        too long to keep are left out, and that step is then never matched to a finding."""
+        step = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "text": text, "detail": detail}
+        if isinstance(call, dict) and isinstance(call.get("tool"), str):
+            step["tool"] = call["tool"]
+            arguments = call.get("arguments")
+            try:
+                small = len(json.dumps(arguments, ensure_ascii=False)) <= MAX_STEP_ARGUMENTS
+            except (TypeError, ValueError):
+                small = False
+            step["arguments"] = arguments if small and isinstance(arguments, dict) else None
+        self.activity.append(step)
         del self.activity[:-MAX_ACTIVITY]
 
 
@@ -443,10 +456,10 @@ class Assistant:
                 add_dirs=(folder,) if folder else (), read_files=(file,) if file else (),
                 deny_read=claude.deny_rules(self._private_paths(), keep=(work, folder, file)))
 
-            def on_event(kind, text_, detail):
+            def on_event(kind, text_, detail, call=None):
                 if kind in ("tool", "status"):
                     self._flush(job, pending)
-                    job.add(text_, detail)
+                    job.add(text_, detail, call)
                 elif kind == "say" and text_:
                     self._flush(job, pending)
                     pending.append(text_)

@@ -1,9 +1,12 @@
-/* The Tools page (RE.tools): every REA tool, searchable, each runnable from a form built from
-   its own input schema (RE.forms.build). Built once and kept, so filled-in forms and results
-   survive leaving the page and coming back. Routes: #~tools, and #~tools/<name> to open a tool.
+/* The Tools page (RE.tools): every REA tool, grouped and searchable, each marked by how far it reaches (read-only, may
+   reach outside, changes state); the one chosen opens its form beside the list, built from its own input schema
+   (RE.forms.build), with its results under it; the runs on the subject sit under the list, a long one with its progress
+   and Cancel. Built once and kept, so filled-in forms and results survive leaving the page and coming back. Routes:
+   #~tools, and #~tools/<name> to open a tool.
 
-   RE.tools.render(container)   build on first call, then sync the subject picker and the route
-   RE.tools.openTool(name)      go to the Tools page with that tool open
+   RE.tools.render(container, slot)  build on first call (slot: the page head's place for the subject picker), then sync
+                                     the subject picker and the route
+   RE.tools.openTool(name)           go to the Tools page with that tool open
 */
 (() => {
   "use strict";
@@ -11,6 +14,7 @@
   const h = (...args) => RE.h(...args);
 
   const KEEP_RESULTS = 5;          // per tool
+  const RUNS_SHOWN = 6;            // the runs listed under the tools
   const RECENT_MAX = 12;
   const STORE = { fav: "tools.favourites", recent: "tools.recent", view: "tools.view", filters: "tools.filters" };
 
@@ -24,9 +28,9 @@
   };
 
   const T = {
-    container: null, root: null, loading: null, ready: false,
+    container: null, slot: null, root: null, loading: null, ready: false, selected: null,
     items: new Map(), groups: [], view: "all", viewBeforeSearch: null, searching: false, query: "",
-    filters: { safe: false, closed: false }, slug: null, lastGlobal: undefined, subjectsSig: "",
+    filters: { safe: false, closed: false }, slug: null, lastGlobal: undefined, subjectsSig: "", runs: [], history: [], historyKey: "",
     els: {},
   };
 
@@ -57,9 +61,28 @@
     announceTimer = setTimeout(() => RE.announce && RE.announce(text, "polite"), 700);
   }
 
+  // ---------- how far a tool reaches, as REA marks it ----------
+  const REACH = {
+    read: ["read-only", "lock", "REA marks this tool read-only: it changes nothing."],
+    world: ["may reach outside", "globe", "REA marks this tool open-world: it may talk to things outside the opened file, such as a device, a process or a website."],
+    write: ["changes state", "alert", "REA marks this tool destructive: it may change the target, a device or files on this PC. You are asked to confirm before it runs."],
+  };
+  function reachMarks(tool) {
+    const out = [];
+    if (isDestructive(tool)) out.push(reach("write"));
+    if (isOpenWorld(tool)) out.push(reach("world"));
+    if (!out.length && isReadOnly(tool)) out.push(reach("read", true));
+    return out;
+  }
+  function reach(kind, quiet = false) {
+    const [text, iconName, why] = REACH[kind];
+    return h("span", { class: `reach ${kind}${quiet ? " quiet" : ""}`, title: why }, icon(iconName, 11), quiet ? h("span", { class: "sr-only" }, text) : text);
+  }
+
   // ---------- render ----------
-  async function render(container) {
+  async function render(container, slot) {
     T.container = container;
+    if (slot) T.slot = slot;
     if (T.ready && T.root && container.contains(T.root)) { syncSubject(); applyRoute(); return; }
     if (!T.loading) T.loading = load(container).finally(() => { T.loading = null; });
     await T.loading;
@@ -74,13 +97,13 @@
     try { cat = await RE.catalog(); } catch { cat = null; }
     if (!cat || !cat.ready || !Array.isArray(cat.categories)) {
       const notBuilt = cat && !cat.error;
-      RE.put(container, h("div", { class: "empty tl-not-ready" },
-        RE.art("tools", "state-art"),
-        h("h2", null, notBuilt ? "REA isn’t built yet" : "The tool list didn’t load"),
-        h("p", null, notBuilt
-          ? "Build REA once in its own checkout (npm ci, then npm run build:cached with Node 24), then come back here. Settings shows where the studio looks for it."
-          : "The studio did not answer. Check that it is still running, then open this page again."),
-        h("button", { class: "btn", type: "button", onclick: () => RE.go("#~settings") }, "Open Settings")));
+      RE.put(container, h("div", { class: "tl-not-ready block" },
+        RE.tile("tools", "lg"),
+        h("div", null, h("h2", null, notBuilt ? "REA isn’t built yet" : "The tool list didn’t load"),
+          h("p", null, notBuilt
+            ? "Build REA once in its own checkout (npm ci, then npm run build:cached with Node 24), then come back here. Settings shows where the studio looks for it."
+            : "The studio did not answer. Check that it is still running, then open this page again."),
+          h("button", { class: "btn", type: "button", onclick: () => RE.go("#~settings") }, "Open Settings"))));
       T.root = null;
       return;
     }
@@ -94,39 +117,15 @@
     T.filters = { safe: !!(f && f.safe), closed: !!(f && f.closed) };
     const total = cat.categories.reduce((n, c) => n + (c.tools || []).length, 0);
 
-    // subject bar
-    const picker = h("select", { class: "input tl-picker", id: "tlSubject", "aria-describedby": "tlSubjectState" });
+    // the subject it runs on, in the page's head
+    const picker = h("select", { class: "input tl-picker", id: "tlSubject", "aria-label": "Run the tools on", title: "The subject the tools run on" });
     picker.addEventListener("change", () => setSubject(picker.value || null));
-    const subjectState = h("span", { class: "tl-subject-state", id: "tlSubjectState" });
-    const addSubject = h("button", { class: "btn small", type: "button", hidden: true, onclick: () => RE.go("#~new") }, "New subject");
-    const bar = h("div", { class: "tl-bar" },
-      h("div", { class: "tl-subject" }, h("label", { for: "tlSubject", class: "tl-subject-label" }, "Run on"), picker, addSubject),
-      subjectState);
+    const subjectChip = h("span", { class: "chip tl-on" });
+    const addSubject = h("button", { class: "btn sm", type: "button", hidden: true, onclick: () => RE.go("#~new") }, "New subject");
+    if (T.slot) RE.put(T.slot, subjectChip, picker, addSubject);
 
-    // search + filters + categories
-    const search = h("input", { class: "input tl-search-input", id: "tlSearch", type: "search", autocomplete: "off",
-      spellcheck: "false", placeholder: `Search ${total} tools`, "aria-describedby": "tlSearchHelp", "aria-controls": "tlList" });
-    search.addEventListener("input", () => setQuery(search.value));
-    search.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowDown" || (e.key === "Enter" && !e.isComposing)) {
-        const first = visibleToggles()[0];
-        if (first) { e.preventDefault(); first.focus(); if (e.key === "Enter") setOpen(T.items.get(first.dataset.name), true); }
-      } else if (e.key === "Escape" && search.value) {
-        e.preventDefault(); e.stopPropagation(); search.value = ""; setQuery("");
-      }
-    });
-    const searchBox = h("div", { class: "tl-search", role: "search" },
-      h("label", { for: "tlSearch", class: "sr-only" }, "Search tools"),
-      icon("search", 15), search, h("kbd", { class: "tl-kbd", "aria-hidden": "true" }, "/"));
-    const help = h("p", { id: "tlSearchHelp", class: "sr-only" },
-      "Filters by name, title and description as you type. Press Down arrow to move into the list; press slash from anywhere on this page to come back here.");
-
-    const filterBox = h("fieldset", { class: "tl-filters" }, h("legend", { class: "tl-side-label" }, "Hide"),
-      filterToggle("safe", "Tools that change state", "REA marks these destructive: they may change the target, a device or files on this PC. You are asked to confirm before one runs."),
-      filterToggle("closed", "Tools that may reach outside", "REA marks these open-world: they may interact with things outside the opened file, such as a device, a process or a website."));
-
+    // the groups, and what to hide
     const catList = h("ul", { class: "tl-cats-list" });
-    const cats = h("nav", { class: "tl-cats", "aria-label": "Tool groups" }, catList);
     catList.addEventListener("keydown", (e) => {
       const buttons = [...catList.querySelectorAll("button")];
       const i = buttons.indexOf(document.activeElement);
@@ -138,14 +137,37 @@
       else if (e.key === "End") j = buttons.length - 1;
       if (j >= 0) { e.preventDefault(); buttons[j].focus(); }
     });
-    const side = h("div", { class: "tl-side" }, searchBox, help, filterBox, cats);
+    const filterBox = h("fieldset", { class: "tl-filters" }, h("legend", { class: "tl-side-label" }, "Hide"),
+      filterToggle("safe", "Tools that change state", "REA marks these destructive: they may change the target, a device or files on this PC. You are asked to confirm before one runs."),
+      filterToggle("closed", "Tools that may reach outside", "REA marks these open-world: they may interact with things outside the opened file, such as a device, a process or a website."));
+    const side = h("nav", { class: "tl-side groups", "aria-label": "Tool groups" }, catList, filterBox);
 
-    // the list
-    const viewTitle = h("h2", { class: "tl-view-title", id: "tlViewTitle" });
-    const count = h("span", { class: "tl-count", id: "tlCount" });
+    // the list: search, the marks' legend, the tools, the runs under them
+    const search = h("input", { class: "tl-search-input", id: "tlSearch", type: "search", autocomplete: "off",
+      spellcheck: "false", placeholder: `Search ${total} tools`, "aria-describedby": "tlSearchHelp", "aria-controls": "tlList" });
+    search.addEventListener("input", () => setQuery(search.value));
+    search.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || (e.key === "Enter" && !e.isComposing)) {
+        const first = visibleToggles()[0];
+        if (first) { e.preventDefault(); if (e.key === "Enter") select(T.items.get(first.dataset.name), { focus: "form" }); else first.focus(); }
+      } else if (e.key === "Escape" && search.value) {
+        e.preventDefault(); e.stopPropagation(); search.value = ""; setQuery("");
+      }
+    });
+    const count = h("span", { class: "chip tl-count", id: "tlCount" });
+    const searchBox = h("div", { class: "tl-search", role: "search" },
+      h("label", { for: "tlSearch", class: "sr-only" }, "Search tools"),
+      icon("search", 16), search, count, h("kbd", { class: "tl-kbd", "aria-hidden": "true" }, "/"));
+    const help = h("p", { id: "tlSearchHelp", class: "sr-only" },
+      "Filters by name, title and description as you type. Press Enter to open the best match, or Down arrow to move into the list; press slash from anywhere on this page to come back here.");
+    const legend = h("div", { class: "reach-legend", "aria-label": "What the marks mean" },
+      h("span", { class: "reach read" }, icon("lock", 11), "read-only"),
+      h("span", { class: "reach world" }, icon("globe", 11), "may reach outside: a device, a browser"),
+      h("span", { class: "reach write" }, icon("alert", 11), "changes state: asks first"));
+    const viewTitle = h("h2", { class: "tl-view-title sr-only", id: "tlViewTitle" });
     const empty = h("div", { class: "tl-empty", hidden: true });
     const recentBox = h("div", { class: "tl-items tl-recent-box" });
-    const list = h("div", { class: "tl-list", id: "tlList" }, recentBox);
+    const list = h("div", { class: "tl-list", id: "tlList", "aria-labelledby": "tlViewTitle" }, recentBox);
     T.items.clear();
     T.groups = cat.categories.map((c) => {
       const items = (c.tools || []).map((tool) => makeItem(tool, c.name));
@@ -156,12 +178,27 @@
     });
     for (const g of T.groups) list.append(g.el);
     list.addEventListener("keydown", onListKey);
-    const main = h("div", { class: "tl-main" }, h("div", { class: "tl-head" }, viewTitle, count), empty, list);
+    const runsList = h("div", { class: "tl-runs-list" });
+    const runsTitle = h("span", { class: "runs-h-name" });
+    const runs = h("section", { class: "runs", id: "tlRuns", "aria-labelledby": "tlRunsTitle", hidden: true },
+      h("h3", { class: "runs-h", id: "tlRunsTitle" }, icon("play", 12), runsTitle), runsList);
+    const main = h("section", { class: "tl-main tl-card", "aria-label": "Tools found" }, searchBox, help, legend, viewTitle, empty, list, runs);
 
-    T.root = h("div", { class: "tl" }, bar, h("div", { class: "tl-layout" }, side, main));
-    if (RE.brand) RE.brand.menu(list, ".tl-run, .tl-tool", menuOptions);
+    // the chosen tool's form, beside the list
+    const formIdle = h("div", { class: "tl-form-idle" }, RE.tile("tools", "lg"),
+      h("p", null, h("b", null, "Pick a tool"), h("br"), "Its form opens here, built from REA’s own schema for it. A result goes to the subject’s findings, as Claude’s do."));
+    const formCol = h("section", { class: "tl-form-card tl-card", id: "tlForm", "aria-label": "The tool’s form" }, formIdle);
+
+    T.root = h("div", { class: "tl tools-wrap" }, side, main, formCol);
+    if (RE.brand) RE.brand.menu(T.root, ".tl-run, .tl-tool, .run", menuOptions);
     RE.put(container, T.root);
-    Object.assign(T.els, { picker, subjectState, addSubject, search, catList, viewTitle, count, empty, recentBox, list });
+    // The runs are held at the foot of the view: a tool reached by the keyboard is scrolled clear of them, not under them.
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => {
+        container.style.scrollPaddingBottom = runs.hidden || !runs.offsetHeight ? "" : `${runs.offsetHeight + 24}px`;
+      }).observe(runs);
+    }
+    Object.assign(T.els, { picker, subjectChip, addSubject, search, catList, viewTitle, count, empty, recentBox, list, formCol, formIdle, runs, runsList, runsTitle });
     const views = ["all", "fav", "recent", ...T.groups.map((g) => g.name)];
     if (!views.includes(T.view)) T.view = "all";
     drawCats();
@@ -176,52 +213,43 @@
     return h("div", { class: "tl-filter" }, cb, h("label", { for: id }, label), h("span", { class: "sr-only", id: `${id}-why` }, why));
   }
 
-  // ---------- one tool ----------
+  // ---------- one tool: its row in the list, and its form beside it once chosen ----------
   function makeItem(tool, category) {
     const base = `tool-${safeId(tool.name)}`;
     const it = { tool, category, base, form: null, defaults: {}, running: null, results: null, built: false,
       hay: `${tool.name} ${tool.name.replace(/_/g, " ")} ${tool.title} ${tool.description} ${category}`.toLowerCase() };
-    const badges = [];
-    if (isReadOnly(tool)) badges.push(badge("read", "read-only", "REA marks this tool read-only: it does not change anything."));
-    if (isDestructive(tool)) badges.push(badge("write", "changes state", "REA marks this tool destructive: it may change the target, a device or files on this PC. You are asked to confirm before it runs."));
-    if (isOpenWorld(tool)) badges.push(badge("world", "may reach outside", "REA marks this tool open-world: it may interact with things outside the opened file, such as a device, a process or a website."));
-    const descId = `${base}-desc`, badgesId = `${base}-badges`;
+    const marks = reachMarks(tool);
+    const descId = `${base}-desc`, marksId = `${base}-marks`;
     it.runTag = h("span", { class: "tl-run-tag", hidden: true }, h("i", { class: "tl-pulse", "aria-hidden": "true" }), "running");
     it.toggle = h("button", { class: "tl-toggle", type: "button", id: `${base}-btn`, "aria-expanded": "false",
-      "aria-controls": `${base}-body`, "aria-describedby": [descId, badges.length ? badgesId : null].filter(Boolean).join(" "),
+      "aria-controls": `${base}-body`, "aria-describedby": [descId, marks.length ? marksId : null].filter(Boolean).join(" "),
       "data-name": tool.name },
-      icon("caret", 16),
-      h("span", { class: "tl-titles" }, h("span", { class: "tl-title" }, tool.title),
-        h("span", { class: "tl-name" }, tool.name)));
-    it.toggle.addEventListener("click", () => setOpen(it, it.toggle.getAttribute("aria-expanded") !== "true"));
-    it.star = h("button", { class: "tl-star", type: "button", "aria-pressed": "false", "aria-label": `Favourite: ${tool.title}` }, icon("star", 16));
+      h("span", { class: "tl-titles" }, h("b", { class: "tl-title" }, tool.title), h("span", { class: "tl-name mono" }, tool.name)),
+      h("span", { class: "tl-desc", id: descId }, tool.description || "No description."));
+    it.toggle.addEventListener("click", () => select(it.toggle.getAttribute("aria-expanded") === "true" ? null : it, { focus: "form" }));
+    it.star = h("button", { class: "tl-star", type: "button", "aria-pressed": "false", "aria-label": `Favourite: ${tool.title}` }, icon("star", 15));
     it.star.addEventListener("click", () => toggleFavourite(it));
-    const desc = h("p", { class: "tl-desc", id: descId }, tool.description || "No description.");
-    desc.addEventListener("click", () => setOpen(it, it.toggle.getAttribute("aria-expanded") !== "true"));
     it.body = h("div", { class: "tl-body", id: `${base}-body`, hidden: true });
     it.el = h("article", { class: "tl-tool", id: base, "data-name": tool.name },
-      h("div", { class: "tl-row" }, it.toggle, it.runTag,
-        badges.length ? h("span", { class: "tl-badges", id: badgesId }, badges) : null, it.star),
-      desc, it.body);
+      it.toggle, h("span", { class: "tl-row-end" }, it.runTag, marks.length ? h("span", { class: "tl-badges", id: marksId }, marks) : null, it.star));
     T.items.set(tool.name, it);
     syncStar(it);
     return it;
   }
-  function badge(kind, text, why) { return h("span", { class: `tl-badge ${kind}`, title: why }, text); }
 
   // A tool's right-click options: opening it, its star, and once it is open the buttons under its form, in their words
   // and by the same functions. A right-click on a finished run gives the run's own (runOptions).
   function menuOptions(el) {
-    if (el.classList.contains("tl-run") && runOptions.has(el)) return runOptions.get(el)();
+    if ((el.classList.contains("tl-run") || el.classList.contains("run")) && runOptions.has(el)) return runOptions.get(el)();
     const box = el.closest(".tl-tool");
     const it = box && T.items.get(box.dataset.name);
     if (!it) return [];
-    const open = it.toggle.getAttribute("aria-expanded") === "true";
+    const open = T.selected === it;
     const fav = favourites().includes(it.tool.name);
     const ready = open && it.built;
     const going = it.running && !it.running.pending;
     return [
-      { label: open ? "Close" : "Open", run: () => setOpen(it, !open) },
+      { label: open ? "Close" : "Open", run: () => select(open ? null : it, { focus: "form" }) },
       ready && (going ? { label: "Cancel", disabled: !!it.running.cancelled, run: () => cancel(it) } : { label: "Run", disabled: !!it.running, run: () => run(it) }),
       { label: fav ? "Remove from favourites" : "Add to favourites", run: () => toggleFavourite(it) },
       ready && { label: "Reset", run: () => resetFields(it) },
@@ -230,19 +258,38 @@
     ];
   }
 
-  function setOpen(it, open, opts = {}) {
-    if (!it) return;
-    it.toggle.setAttribute("aria-expanded", String(open));
-    it.el.classList.toggle("open", open);
-    it.body.hidden = !open;
-    if (open && !it.built) buildBody(it);
+  // The chosen tool's form opens beside the list (one at a time); null closes it. focus "form" moves focus to its title.
+  function select(it, opts = {}) {
+    const was = T.selected;
+    if (was && was !== it) {
+      was.toggle.setAttribute("aria-expanded", "false");
+      was.el.classList.remove("open");
+      was.body.hidden = true;
+    }
+    T.selected = it || null;
+    T.els.formIdle.hidden = !!it;
+    if (it) {
+      it.toggle.setAttribute("aria-expanded", "true");
+      it.el.classList.add("open");
+      if (!it.body.isConnected) T.els.formCol.append(it.body);
+      it.body.hidden = false;
+      if (!it.built) buildBody(it);
+      if (opts.focus === "form") {
+        const title = it.body.querySelector(".tl-form-title");
+        if (title) title.focus({ preventScroll: true });
+        if (T.els.formCol.getBoundingClientRect().top < 0) T.els.formCol.scrollIntoView({ block: "nearest" });
+      }
+    } else if (was && opts.focus === "form") was.toggle.focus({ preventScroll: true });
     if (opts.route === false || !onToolsPage()) return;
-    // Keep the address a deep link to the open tool, without a hashchange (so the shell does
-    // not re-route and move focus).
-    const mark = `#~tools/${encodeURIComponent(it.tool.name)}`;
-    if (open) { T.routed = it.tool.name; if (location.hash !== mark) history.replaceState(null, "", mark); }
-    if (!open && location.hash === mark) { T.routed = null; history.replaceState(null, "", "#~tools"); }
+    // Keep the address a deep link to the open tool, without a hashchange (so the shell does not re-route and move focus).
+    if (it) {
+      const mark = `#~tools/${encodeURIComponent(it.tool.name)}`;
+      T.routed = it.tool.name;
+      if (location.hash !== mark) history.replaceState(null, "", mark);
+    } else if (/^#~tools\//.test(location.hash)) { T.routed = null; history.replaceState(null, "", "#~tools"); }
   }
+  // kept for the right-click options and the routes: open or close one tool
+  function setOpen(it, open, opts = {}) { select(open ? it : T.selected === it ? null : T.selected, opts); }
 
   function buildBody(it) {
     it.built = true;
@@ -254,25 +301,28 @@
       h("span", null, "This tool may reach outside the opened file, for example a device, a process or a website.")));
     it.prefillNote = h("div", { class: "tl-prefill", hidden: true });
     it.form = RE.forms.build(tool.inputSchema || {}, { idPrefix: it.base, templates: TEMPLATES[tool.name] });
-    it.runBtn = h("button", { class: "btn primary small", type: "button", "aria-label": `Run ${tool.title}`,
+    it.runBtn = h("button", { class: "btn primary", type: "button", "aria-label": `Run ${tool.title}`,
       "aria-describedby": `${it.base}-where` }, icon("play", 14), h("span", null, "Run"));
     it.runBtn.addEventListener("click", () => run(it));
-    it.cancelBtn = h("button", { class: "btn small danger", type: "button", hidden: true, "aria-label": `Cancel ${tool.title}` },
+    it.cancelBtn = h("button", { class: "btn danger", type: "button", hidden: true, "aria-label": `Cancel ${tool.title}` },
       icon("stop", 14), h("span", null, "Cancel"));
     it.cancelBtn.addEventListener("click", () => cancel(it));
-    const reset = h("button", { class: "btn small ghost", type: "button", "aria-label": `Reset the ${tool.title} fields` }, "Reset");
+    const reset = h("button", { class: "btn", type: "button", "aria-label": `Reset the ${tool.title} fields` }, "Reset");
     reset.addEventListener("click", () => resetFields(it));
-    const copy = h("button", { class: "btn small ghost", type: "button", "aria-label": `Copy the ${tool.title} arguments as JSON` },
+    const fav = h("button", { class: "btn ghost", type: "button", "aria-label": `Favourite: ${tool.title}`, "aria-pressed": "false" }, icon("star", 15), h("span", null, "Favourite"));
+    fav.addEventListener("click", () => toggleFavourite(it));
+    it.favBtn = fav;
+    const copy = h("button", { class: "btn sm ghost", type: "button", "aria-label": `Copy the ${tool.title} arguments as JSON` },
       icon("copy", 14), h("span", null, "Copy arguments"));
     it.copyBtn = copy;
     copy.addEventListener("click", () => copyArguments(it));
-    const paste = h("button", { class: "btn small ghost", type: "button", "aria-label": `Fill the ${tool.title} fields from JSON`,
+    const paste = h("button", { class: "btn sm ghost", type: "button", "aria-label": `Fill the ${tool.title} fields from JSON`,
       "aria-haspopup": "dialog" }, h("span", null, "Paste arguments…"));
     paste.addEventListener("click", () => pasteArguments(it));
-    it.where = h("span", { class: "tl-where", id: `${it.base}-where` });
+    it.where = h("p", { class: "tl-where run-on", id: `${it.base}-where` });
     it.progress = h("div", { class: "tl-progress", hidden: true },
       h("progress", { "aria-label": `${tool.title} progress` }), h("span", { class: "tl-progress-text" }));
-    it.results = h("div", { class: "tl-results" });
+    it.results = h("div", { class: "tl-results", "aria-label": `${tool.title} results` });
     const form = h("form", { class: "tl-form", novalidate: true, "aria-label": `${tool.title} arguments` }, it.form.el);
     // Enter in a one-line field runs the tool (implicit submission does nothing once a form
     // has two text fields and no submit button, so it is done here).
@@ -283,9 +333,17 @@
       e.preventDefault();
       if (!it.running) run(it);
     });
-    RE.put(it.body, notes, it.prefillNote, form,
-      h("div", { class: "tl-foot" }, it.runBtn, it.cancelBtn, reset, copy, paste, it.where),
+    const close = h("button", { class: "btn sm square ghost", type: "button", "aria-label": `Close ${tool.title}`, title: "Close this tool" }, icon("x", 15));
+    close.addEventListener("click", () => select(null, { focus: "form" }));
+    RE.put(it.body,
+      h("div", { class: "tl-form-head" }, h("div", { class: "grow" }, h("h3", { class: "tl-form-title", tabindex: "-1" }, tool.title),
+        h("p", { class: "lede" }, h("span", { class: "mono" }, tool.name), " · the form is REA’s own schema")), close),
+      reachMarks(tool).length ? h("div", { class: "tl-form-marks" }, reachMarks(tool)) : null,
+      notes, it.prefillNote, form, it.where,
+      h("div", { class: "tl-foot" }, it.runBtn, it.cancelBtn, reset, h("span", { class: "grow" }), fav),
+      h("div", { class: "tl-foot tl-foot-2" }, copy, paste),
       it.progress, it.results);
+    syncStar(it);
     syncWhere(it);
     fillDefaults(it, false);
   }
@@ -331,7 +389,7 @@
     });
     area.addEventListener("input", () => { err.hidden = true; area.removeAttribute("aria-invalid"); });
     cancel.addEventListener("click", () => handle && handle.close());
-    handle = RE.dialog.open({ title: `Paste arguments for ${it.tool.title}`, body: form });
+    handle = RE.dialog.open({ title: `Paste arguments for ${it.tool.title}`, art: "tools", body: form });
     setTimeout(() => area.focus(), 0);
   }
 
@@ -398,12 +456,17 @@
       }
       confirmed = true;
     }
-    const runRec = { id: newRunId(), slug, subjectName: brief.name, started: Date.now(), tool: it.tool.name, args: r.value };
+    const runRec = { id: newRunId(), slug, subjectName: brief.name, started: Date.now(), tool: it.tool.name, title: it.tool.title, args: r.value,
+      status: "running", entry: null, it };
     it.running = runRec;
     pushRecent(it.tool.name);
     const block = runBlock(it, runRec);
+    runRec.block = block;
     it.results.prepend(block.el);
     while (it.results.children.length > KEEP_RESULTS) it.results.lastElementChild.remove();
+    T.runs.unshift(runRec);
+    T.runs = T.runs.slice(0, 40);
+    drawRuns();
     setRunning(it, true);
     runRec.timer = setInterval(() => tick(it), 1000);
     tick(it);
@@ -418,6 +481,7 @@
     it.running = null;
     setRunning(it, false);
     finish(it, runRec, block, reply);
+    drawRuns();
     if (RE.refresh) RE.refresh();
   }
 
@@ -439,21 +503,37 @@
     }
   }
 
+  // REA's progress on a run, while it lasts: [fraction 0..1 or null, words]
+  function progressOf(run) {
+    const live = RE.state && RE.state.runs && RE.state.runs[run.id];
+    const p = live && live.progress;
+    const bits = [`Running for ${seconds(Date.now() - run.started)}`];
+    let frac = null;
+    if (p && typeof p.progress === "number") {
+      if (typeof p.total === "number" && p.total > 0) {
+        frac = Math.min(p.progress, p.total) / p.total;
+        bits.push(`${Math.round(100 * frac)}%`);
+      }
+      if (p.message) bits.push(String(p.message));
+    }
+    return [frac, bits.join(" · "), p];
+  }
   function tick(it) {
     const run = it.running;
     if (!run || run.pending) return;
-    const live = RE.state && RE.state.runs && RE.state.runs[run.id];
-    const p = live && live.progress;
+    const [frac, words, p] = progressOf(run);
     const bar = it.progress.querySelector("progress");
-    const bits = [`Running for ${seconds(Date.now() - run.started)}`];
-    if (p && typeof p.progress === "number") {
-      if (typeof p.total === "number" && p.total > 0) {
-        bar.max = p.total; bar.value = Math.min(p.progress, p.total);
-        bits.push(`${Math.round((100 * Math.min(p.progress, p.total)) / p.total)}%`);
-      } else bar.removeAttribute("value");
-      if (p.message) bits.push(String(p.message));
+    if (p && typeof p.total === "number" && p.total > 0) { bar.max = p.total; bar.value = Math.min(p.progress, p.total); }
+    else bar.removeAttribute("value");
+    it.progress.querySelector(".tl-progress-text").textContent = words;
+    const row = T.els.runsList && T.els.runsList.querySelector(`[data-run="${run.id}"]`);
+    if (row) {
+      const fill = row.querySelector(".pbar > i");
+      if (fill) fill.style.width = frac === null ? "" : `${Math.round(frac * 100)}%`;
+      row.querySelector(".pbar").classList.toggle("unknown", frac === null);
+      const small = row.querySelector("small");
+      if (small) small.textContent = `running · ${seconds(Date.now() - run.started)}${p && p.message ? ` · ${p.message}` : ""}`;
     }
-    it.progress.querySelector(".tl-progress-text").textContent = bits.join(" · ");
   }
 
   async function cancel(it) {
@@ -463,6 +543,7 @@
     it.cancelBtn.setAttribute("aria-disabled", "true");
     it.cancelBtn.lastChild.textContent = "Cancelling…";
     run.cancelled = true;
+    drawRuns();
     try { await RE.cancelTool(run.slug, run.id); } catch { /* the run's own reply reports the outcome */ }
   }
 
@@ -473,7 +554,7 @@
       h("time", { datetime: iso, title: RE.fmt.full(iso) }, RE.fmt.time(iso)), ` · on ${run.subjectName}`);
     const actions = h("span", { class: "tl-run-actions" });
     const body = h("div", { class: "tl-run-body" });
-    const el = h("section", { class: "tl-run", "aria-label": `${it.tool.title} run at ${RE.fmt.full(iso)}` },
+    const el = h("section", { class: "tl-run", "data-run": run.id, "aria-label": `${it.tool.title} run at ${RE.fmt.full(iso)}` },
       h("header", { class: "tl-run-head" }, status, meta, actions), body);
     return { el, status, meta, actions, body };
   }
@@ -481,24 +562,29 @@
   function finish(it, run, block, reply) {
     const took = seconds(Date.now() - run.started);
     const title = it.tool.title;
-    const dismiss = h("button", { class: "btn ghost small square", type: "button", "aria-label": `Remove this ${title} result`, title: "Remove this result" }, icon("x", 14));
+    const dismiss = h("button", { class: "btn ghost sm square", type: "button", "aria-label": `Remove this ${title} result`, title: "Remove this result" }, icon("x", 14));
     const remove = () => {
       const next = block.el.nextElementSibling || block.el.previousElementSibling;
       block.el.remove();
+      T.runs = T.runs.filter((x) => x !== run);
+      drawRuns();
       (next ? next.querySelector("button") : it.runBtn).focus();
     };
     dismiss.addEventListener("click", remove);
     const removeOption = { label: "Remove this result", danger: true, run: remove };
     runOptions.set(block.el, () => ["-", removeOption]);
+    run.remove = remove;
 
     // RE.runTool asks before a destructive tool; a "no" comes back as one of these.
     if (!reply || reply.declined || reply.cancelled || reply.needs_confirmation) {
+      run.status = "muted"; run.said = "not run";
       setStatus(block, "muted", "Not run");
       RE.put(block.body, h("p", { class: "tl-msg" }, reply && reply.error ? reply.error : "You chose not to run it."));
       block.actions.append(dismiss);
       return;
     }
     if (reply.error) {
+      run.status = "bad"; run.said = "didn’t run";
       setStatus(block, "bad", "Didn’t run");
       RE.put(block.body, h("p", { class: "tl-msg bad" }, icon("alert", 15), h("span", null, reply.error)));
       block.actions.append(dismiss);
@@ -506,27 +592,33 @@
       return;
     }
     const entry = reply.entry || null;
+    run.entry = entry;
     const result = reply.result || {};
     const err = (entry && entry.error) || parseError(result);
     const cancelled = err && (err.code === "cancelled" || err.category === "cancelled");
     block.meta.append(` · ${took}`);
+    run.took = took;
     if (cancelled) {
+      run.status = "muted"; run.said = "cancelled";
       setStatus(block, "muted", "Cancelled");
       RE.put(block.body, h("p", { class: "tl-msg" }, run.cancelled ? "You cancelled this run." : "REA cancelled this run."));
       RE.announce && RE.announce(`${title} cancelled.`, "polite");
     } else if (err) {
+      run.status = "bad"; run.said = "REA error";
       setStatus(block, "bad", "REA error");
       RE.put(block.body, resultView(entry, result, run, err));
       RE.announce && RE.announce(`${title} finished with an error: ${err.message || err.code || "see the result"}.`, "assertive");
     } else {
+      run.status = "ok"; run.said = "done";
       setStatus(block, "ok", entry && entry.untrusted ? "Done · untrusted content" : "Done");
       RE.put(block.body, resultView(entry, result, run, null));
       RE.announce && RE.announce(`${title} finished in ${took}.`, "polite");
     }
     if (entry && entry.id) {
-      const show = h("button", { class: "btn ghost small", type: "button", "aria-label": `Show this ${title} result in the subject’s findings` }, "Show in findings");
+      const show = h("button", { class: "btn ghost sm", type: "button", "aria-label": `Show this ${title} result in the subject’s findings` }, "Show in findings");
       const toFindings = () => showInFindings(run.slug, entry.id);
       show.addEventListener("click", toFindings);
+      run.toFindings = toFindings;
       block.actions.append(show);
       runOptions.set(block.el, () => [{ label: "Show in findings", run: toFindings }, "-", removeOption]);
     }
@@ -536,6 +628,75 @@
   // none of its own, so it gives its tool's.
   const runOptions = new WeakMap();
   function setStatus(block, kind, text) { block.status.className = `tl-run-status ${kind}`; block.status.textContent = text; }
+
+  // ---------- the runs on the subject, under the list: a long one with its progress and Cancel ----------
+  // This visit's runs first, then the subject's earlier runs from this page, as its findings keep them (source "tools").
+  async function loadHistory() {
+    const s = subjectOf(T.slug);
+    const key = s ? `${s.slug}|${s.evidence_rev}` : "";
+    if (key === T.historyKey) return;
+    T.historyKey = key;
+    if (!s) { T.history = []; drawRuns(); return; }
+    const reply = await RE.api(`/api/evidence?slug=${encodeURIComponent(s.slug)}&limit=60`);
+    if (T.historyKey !== key) return;
+    const items = reply && Array.isArray(reply.items) ? reply.items : [];
+    T.history = items.filter((e) => e && e.source === "tools" && e.tool).slice(0, RUNS_SHOWN).map((e) => {
+      const it = T.items.get(e.tool);
+      const failed = !!e.error;
+      return { id: `seen-${e.id}`, slug: s.slug, started: Date.parse(e.at) || Date.now(), tool: e.tool, title: it ? it.tool.title : e.title || e.tool,
+        status: failed ? "bad" : "ok", said: failed ? "REA error" : "done", entry: e, it, past: true,
+        toFindings: () => showInFindings(s.slug, e.id) };
+    });
+    drawRuns();
+  }
+  function drawRuns() {
+    if (!T.els.runs) return;
+    const s = subjectOf(T.slug);
+    const now = T.runs.filter((r) => r.slug === T.slug);
+    const seen = new Set(now.map((r) => r.entry && r.entry.id).filter(Boolean));
+    const mine = now.concat(T.history.filter((r) => r.slug === T.slug && !seen.has(r.entry.id))).slice(0, RUNS_SHOWN);
+    T.els.runs.hidden = !s || !mine.length;
+    if (!s) return;
+    T.els.runsTitle.textContent = `Runs on ${s.name}`;
+    const had = T.els.runsList.contains(document.activeElement) ? [document.activeElement.closest("[data-run]")?.dataset.run, document.activeElement.dataset.act] : null;
+    RE.put(T.els.runsList, mine.map((r) => {
+      const it = r.it;
+      const title = it ? it.tool.title : r.title;
+      const going = r.status === "running";
+      const conf = r.entry && !r.entry.error ? RE.confidenceOf(r.entry) : null;
+      const mark = going ? h("span", { class: "spin", "aria-hidden": "true" })
+        : RE.CONF[conf] ? RE.ladder(conf) : r.status === "bad" ? h("span", { class: "tl-run-x", "aria-hidden": "true" }, icon("x", 12)) : h("span", { class: "trail-none", "aria-hidden": "true" });
+      const iso = new Date(r.started).toISOString();
+      const words = going ? `running · ${seconds(Date.now() - r.started)}`
+        : [RE.fmt.time(iso), r.said === "done" ? conf || "done" : r.said, r.entry && r.entry.id ? "in Findings" : ""].filter(Boolean).join(" · ");
+      let act = null;
+      if (going) {
+        act = h("button", { class: "btn sm", type: "button", "data-act": "cancel", "aria-label": `Cancel the ${title} run` }, r.cancelled ? "Cancelling…" : "Cancel");
+        if (r.cancelled) act.setAttribute("aria-disabled", "true");
+        act.addEventListener("click", () => cancel(it));
+      } else if (r.toFindings) {
+        // its finding, open on the subject's page
+        act = h("button", { class: "btn ghost sm", type: "button", "data-act": "open", "aria-label": `Open the ${title} result in the subject’s findings` }, "Open", icon("caret", 13));
+        act.addEventListener("click", r.toFindings);
+      } else if (it && r.block) {
+        // a run that kept no finding: its result, under its form
+        act = h("button", { class: "btn ghost sm", type: "button", "data-act": "open", "aria-label": `Show the ${title} result` }, "Show", icon("caret", 13));
+        act.addEventListener("click", () => {
+          select(it, { focus: "form" });
+          if (r.block.el.isConnected) { r.block.el.scrollIntoView({ block: "nearest" }); const b = r.block.el.querySelector("button"); if (b) b.focus({ preventScroll: true }); }
+        });
+      }
+      const row = h("div", { class: "run", "data-run": r.id }, mark, h("span", { class: "run-text" }, h("b", null, title), h("small", null, words)),
+        going ? h("span", { class: "pbar unknown", role: "presentation" }, h("i")) : h("span"), act);
+      if (!going && r.toFindings) runOptions.set(row, () => [{ label: "Show in findings", run: r.toFindings }, ...(r.remove ? ["-", { label: "Remove this result", danger: true, run: r.remove }] : [])]);
+      return row;
+    }));
+    if (had && had[0]) {
+      const again = T.els.runsList.querySelector(`[data-run="${had[0]}"] [data-act="${had[1]}"]`) || T.els.runsList.querySelector(`[data-run="${had[0]}"] button`);
+      if (again) again.focus({ preventScroll: true });
+    }
+    for (const r of mine) if (r.status === "running" && r.it) tick(r.it);
+  }
 
   function parseError(result) {
     if (!result || !result.isError) return null;
@@ -560,22 +721,19 @@
     return h("pre", { class: "json" }, value !== null ? JSON.stringify(value, null, 2) : text || JSON.stringify(result, null, 2));
   }
 
+  // The subject's page with that finding open (its findings are fetched after the route; it opens once they are in).
   function showInFindings(slug, id) {
     RE.go(`#${encodeURIComponent(slug)}`);
     const started = Date.now();
-    // The subject page fetches its findings after the route; wait for the card.
     const look = () => {
-      const card = document.getElementById(`ev-${id}`);
-      if (card) {
-        if (RE.evidence && RE.evidence.reveal) RE.evidence.reveal(card);
-        else { card.open = true; card.scrollIntoView({ block: "start" }); (card.querySelector("summary") || card).focus({ preventScroll: true }); }
-      } else if (Date.now() - started < 4000) setTimeout(look, 150);
+      if (RE.evidence && RE.evidence.reveal && RE.evidence.reveal(id)) return;
+      if (Date.now() - started < 4000) setTimeout(look, 150);
       else RE.toast && RE.toast("That result is not among the findings shown now.", { kind: "info" });
     };
     setTimeout(look, 50);
   }
 
-  // ---------- subject picker ----------
+  // ---------- the subject the tools run on ----------
   function syncSubject() {
     if (!T.ready || !T.els.picker) return;
     const list = subjects();
@@ -591,17 +749,20 @@
     if (sig !== T.subjectsSig) {
       T.subjectsSig = sig;
       RE.put(picker, list.length
-        ? list.map((s) => h("option", { value: s.slug }, `${s.name} · ${s.kind}`))
+        ? list.map((s) => h("option", { value: s.slug }, s.name))
         : [h("option", { value: "" }, "No subjects yet")]);
     }
     picker.disabled = !list.length;
+    picker.hidden = !list.length;
     T.els.addSubject.hidden = !!list.length;
     if (picker.value !== (T.slug || "")) picker.value = T.slug || "";
     if (T.formsSlug !== T.slug) {
       T.formsSlug = T.slug;
       for (const it of T.items.values()) if (it.built) { syncWhere(it); fillDefaults(it, false); }
+      drawRuns();
     }
     syncSubjectState();
+    loadHistory();
   }
 
   function setSubject(slug) {
@@ -609,31 +770,40 @@
     syncSubject();
   }
 
+  function subjectState(s) {
+    if (!s) return "Add a subject to run tools on it. You can browse every tool without one.";
+    const eng = (s.engine && s.engine.state) || "stopped";
+    const bits = [];
+    if (eng === "running") bits.push(`On ${s.name}, its engine running.`);
+    else if (eng === "starting") bits.push(`On ${s.name}, its engine starting…`);
+    else if (eng === "crashed") bits.push(`On ${s.name}: its engine stopped with an error${s.engine.error ? ` (${s.engine.error})` : ""}. A run starts it again.`);
+    else bits.push(`On ${s.name}: a run starts its engine.`);
+    if (s.kind === "website") {
+      const w = s.web && s.web.state;
+      bits.push(w === "running" ? "Its observed browser is running." : "Web tools observe this site in a browser the studio controls, which loads it over the network.");
+    } else if (s.exists === false) bits.push("The target file is not at its path now.");
+    bits.push("The result is kept as a finding.");
+    return bits.join(" ");
+  }
   function syncSubjectState() {
     const s = subjectOf(T.slug);
-    let text;
-    if (!s) text = "Add a subject to run tools on it. You can browse every tool without one.";
-    else {
-      const eng = (s.engine && s.engine.state) || "stopped";
-      const bits = [];
-      if (eng === "running") bits.push("Engine running.");
-      else if (eng === "starting") bits.push("Engine starting…");
-      else if (eng === "crashed") bits.push(`Engine stopped with an error${s.engine.error ? `: ${s.engine.error}` : "."} A run starts it again.`);
-      else bits.push("Engine stopped: a run starts it.");
-      if (s.kind === "website") {
-        const w = s.web && s.web.state;
-        bits.push(w === "running" ? "Observed browser running." : "Web tools observe this site in a browser the studio controls, which loads it over the network.");
-      } else if (s.exists === false) bits.push("The target file is not at its path now.");
-      bits.push("Results also go to its Findings.");
-      text = bits.join(" ");
+    const chip = T.els.subjectChip;
+    const eng = s ? (s.engine && s.engine.state) || "stopped" : "";
+    const text = s ? "Runs on" : "No subject";
+    if (chip.dataset.sig !== `${text}|${eng}`) {
+      chip.dataset.sig = `${text}|${eng}`;
+      RE.put(chip, h("i", { class: `dot${eng === "running" ? " ok" : eng === "starting" ? " busy" : eng === "crashed" ? " bad" : ""}`, "aria-hidden": "true" }), text);
+      chip.className = `chip tl-on${eng === "running" ? " on" : ""}`;
+      chip.title = s ? subjectState(s) : "";
     }
-    if (T.els.subjectState.textContent !== text) T.els.subjectState.textContent = text;
+    for (const it of T.items.values()) if (it.built) syncWhere(it);
   }
 
   function syncWhere(it, flagIt) {
     if (!it.where) return;
     const s = subjectOf(T.slug);
-    it.where.textContent = s ? `Runs on ${s.name}.` : "Add a subject first, then run this on it.";
+    const text = subjectState(s);
+    if (it.where.textContent !== text) RE.put(it.where, icon("folder", 14), h("span", null, text));
     it.where.classList.toggle("bad", !s && !!flagIt);
   }
 
@@ -645,6 +815,7 @@
     it.star.setAttribute("aria-pressed", String(on));
     it.star.title = on ? "Remove from favourites" : "Add to favourites";
     it.el.classList.toggle("fav", on);
+    if (it.favBtn) { it.favBtn.setAttribute("aria-pressed", String(on)); it.favBtn.lastChild.textContent = on ? "Favourite" : "Favourite"; }
   }
   function toggleFavourite(it) {
     const list = favourites().filter((n) => n !== it.tool.name);
@@ -716,10 +887,10 @@
     const words = terms();
     const counted = (pred) => [...T.items.values()].filter((it) => pred(it) && passesFilters(it) && matchesQuery(it, words)).length;
     const rows = [
-      ["fav", "Favourites", counted((it) => inView(it, "fav")), "star"],
-      ["recent", "Recent", counted((it) => inView(it, "recent")), null],
-      ["all", "All tools", counted(() => true), null],
-      ...T.groups.map((g) => [g.name, g.name, counted((it) => it.category === g.name), null]),
+      ["fav", "Favourites", counted((it) => inView(it, "fav"))],
+      ["recent", "Recent", counted((it) => inView(it, "recent"))],
+      ["all", "All tools", counted(() => true)],
+      ...T.groups.map((g) => [g.name, g.name, counted((it) => it.category === g.name)]),
     ];
     const keepFocus = document.activeElement && T.els.catList.contains(document.activeElement) ? document.activeElement.dataset.view : null;
     RE.put(T.els.catList, rows.map(([view, label, n], i) => {
@@ -727,8 +898,7 @@
         h("span", { class: "tl-cat-name" }, label), h("span", { class: "tl-cat-n" }, h("span", { class: "sr-only" }, ", "), String(n),
           h("span", { class: "sr-only" }, n === 1 ? " tool" : " tools")));
       b.addEventListener("click", () => setView(view));
-      const li = h("li", { class: i === 2 ? "tl-cat-sep" : null }, b);
-      return li;
+      return h("li", { class: i === 2 ? "tl-cat-sep" : null }, b);
     }));
     if (keepFocus) {
       const again = T.els.catList.querySelector(`[data-view="${CSS.escape(keepFocus)}"]`);
@@ -784,7 +954,7 @@
 
     const label = view === "all" ? "All tools" : view === "fav" ? "Favourites" : view === "recent" ? "Recent" : view;
     T.els.viewTitle.textContent = T.query.trim() ? `${label}: “${T.query.trim()}”` : label;
-    const total = [...T.items.values()].filter((it) => inView(it, view)).length;
+    const total = T.items.size;
     T.els.count.textContent = shown === total ? `${shown} tool${shown === 1 ? "" : "s"}` : `${shown} of ${total}`;
 
     const emptyEl = T.els.empty;
@@ -794,10 +964,10 @@
       if (view === "fav" && !favourites().length) parts.push(h("p", null, "No favourites yet. Use the star on any tool to keep it here."));
       else if (view === "recent" && !recent().length) parts.push(h("p", null, "Tools you run show up here, newest first."));
       else parts.push(h("p", null, "No tools match."));
-      if (T.query.trim()) parts.push(h("button", { class: "btn small", type: "button", onclick: () => { T.els.search.value = ""; setQuery(""); T.els.search.focus(); } }, "Clear the search"));
-      if (T.filters.safe || T.filters.closed) parts.push(h("button", { class: "btn small ghost", type: "button", onclick: clearFilters }, "Show hidden tools"));
-      if (view !== "all") parts.push(h("button", { class: "btn small ghost", type: "button", onclick: () => setView("all") }, "Show all tools"));
-      RE.put(emptyEl, RE.art("tools", "state-art"), parts);
+      if (T.query.trim()) parts.push(h("button", { class: "btn sm", type: "button", onclick: () => { T.els.search.value = ""; setQuery(""); T.els.search.focus(); } }, "Clear the search"));
+      if (T.filters.safe || T.filters.closed) parts.push(h("button", { class: "btn sm ghost", type: "button", onclick: clearFilters }, "Show hidden tools"));
+      if (view !== "all") parts.push(h("button", { class: "btn sm ghost", type: "button", onclick: () => setView("all") }, "Show all tools"));
+      RE.put(emptyEl, RE.tile("tools", "lg"), h("div", { class: "tl-empty-words" }, parts));
     }
     if (announce) announceSoon(shown ? `${shown} tool${shown === 1 ? "" : "s"} shown.` : "No tools match.");
   }
@@ -864,10 +1034,10 @@
       drawCats();
       apply();
     }
-    setOpen(it, true, { route: false });
+    select(it, { route: false });
     // after the shell's own route focus
     setTimeout(() => {
-      it.el.scrollIntoView({ block: "start" });
+      it.el.scrollIntoView({ block: "nearest" });
       it.toggle.focus({ preventScroll: true });
     }, 0);
   }
@@ -896,5 +1066,5 @@
     RE.on("route", (r) => { if (T.ready && r && r.page === "tools") syncSubject(); });
   }
 
-  RE.tools = { render, openTool };
+  RE.tools = { render, openTool, setOpen };
 })();

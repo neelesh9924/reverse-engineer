@@ -4,15 +4,18 @@ It loads the studio in headless Chrome or Edge (dev/cdp.py) and checks what a us
 first: the page loads without script errors, a subject shows its findings, the Tools page lists
 tools and builds a form, Settings renders, the new-subject dialog opens, closes on Escape and
 opens again, Ctrl+K opens the palette, every button has an accessible name, and each view has
-exactly one visible h1. Past that first look it opens every finding card, shows the website
-subject's screenshot, opens a subject with no findings, checks a dialog returns focus, jumps to a
-page from the palette, toggles the theme, runs a tool from the Tools page, asks Claude (the
-stand-in) and gets an answer, and checks a 400px-wide window never scrolls sideways.
+exactly one visible h1. Past that first look it opens every finding beside the list, shows the
+website subject's screenshot, opens a subject with no findings, checks a dialog returns focus,
+jumps to a page from the palette, toggles the theme, runs a tool from the Tools page, asks Claude
+(the stand-in) and gets an answer, and checks a 400px-wide window never scrolls sideways.
 
-Then the studios' shared look (docs/the-look.md): every sticker keeps to its band at every width the layout changes at,
-measured by its box and by its pixels; an engine started before your eyes sends its gears to the bar; the look is
-drawn (the stickers, the bar's amber and its teeth, the menu's ground, the display face, nothing moving on and on); and
-the Tools page opens with the tall top Settings has, its side in view as the top folds.
+Then the studio's own look (CLAUDE.md, "The look"): every sticker flat in its tile at every width the layout changes
+at; an engine started before your eyes shows in the head and on the bench; the look is drawn (its face, its grounds, its
+amber, nothing moving on and on); Tools and Settings share the subject's head, the tools' side held in view. And the
+case: What's established beside Still open, from evidence.jsonl and REA's unknowns; Still open with the engine closed;
+the confidence ladder's bars and words; What Claude ran matched to findings by tool, arguments and time, never guessed;
+Bears on; the bench's states; each tool's reach; the first start; words at AA in both themes; focus shown at every
+stop; no holes at 1356, 1536 and 1600 px; the type scale.
 
 Skipped when no Chrome or Edge is found, or when REVERSE_ENGINEER_SKIP_UI=1 (as CI sets).
 """
@@ -22,6 +25,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -30,6 +34,7 @@ for _path in (REPO, REPO / "dev", REPO / "tests"):
         sys.path.insert(0, str(_path))
 
 import cdp  # noqa: E402  (after the path tweak)
+import support  # noqa: E402
 
 # Accessible name of every button, as far as a smoke test can tell: its text, aria-label,
 # aria-labelledby's text, or title. Returns the buttons that have none.
@@ -57,12 +62,12 @@ VISIBLE_H1 = r"""
 
 OPEN_DIALOG = "document.querySelector('dialog[open]')"
 
-# ---- the studios' shared look: a sticker keeps to its band (docs/the-look.md) ----
-# In the page: every sticker in a band (the top bar, a page's flood, Ask Claude's head) wholly inside the band's own
-# ground, clear of its edge strip (the 15 px its ::after draws from 1 px above its foot) with room to spare, over no
-# control, text, panel or chip, and taking no pointer. Returns what it found and the stickers it looked at.
-STICKERS = r"""(room) => {
-  const visible = (el) => {
+# ---- the studio's own look (CLAUDE.md, "The look") ----
+# Every sticker the page shows sits flat in its tile: wholly inside it with room to spare, not turned, taking no
+# pointer, and its tile clear of every control, heading, line of text, chip and other tile. A tile scrolled out of sight
+# is passed over. Returns what it found and how many stickers it looked at.
+TILES = r"""() => {
+  const seen = (el) => {
     for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
       const s = getComputedStyle(n)
       if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false
@@ -75,6 +80,7 @@ STICKERS = r"""(room) => {
     + (el.tagName === 'IMG' ? ` (${(el.getAttribute('src') || '').split('/').pop()})` : ` “${(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0, 28)}”`)
   // a box as it shows: clipped by every box from `from` up that clips what it holds (what scrolls it)
   const clipped = (r, from) => {
+    r = { left: Math.max(r.left, 0), right: Math.min(r.right, innerWidth), top: Math.max(r.top, 0), bottom: Math.min(r.bottom, innerHeight) }
     for (let n = from; n && n !== document.documentElement; n = n.parentElement) {
       if (getComputedStyle(n).overflow === 'visible') continue
       const c = n.getBoundingClientRect()
@@ -82,48 +88,29 @@ STICKERS = r"""(room) => {
     }
     return r
   }
-  const shown = (el) => clipped(el.getBoundingClientRect(), el.parentElement)
   const found = []
-  const subjects = []
-  const all = [...document.querySelectorAll('img.sticker')]
-  for (const sticker of document.querySelectorAll('img.sticker, .top-stamp, .head-stamp')) {
-    if (!visible(sticker) || sticker.closest('.nav-mark, .state-art, dialog, .flying, .msg, button, a')) continue
-    const band = sticker.closest('.flood, .topbar, .new-head, .assist-head, .job-head')
-    if (!band) continue
-    let box = band.getBoundingClientRect()
-    let last = band
-    const parts = [band]
-    for (let next = band.nextElementSibling; next && next.classList.contains('flood') && Math.abs(next.getBoundingClientRect().top - box.bottom) < 2; next = next.nextElementSibling) {
-      const r = next.getBoundingClientRect()
-      box = { left: Math.min(box.left, r.left), right: Math.max(box.right, r.right), top: box.top, bottom: r.bottom }
-      last = next
-      parts.push(next)
-    }
-    // the part of it that shows: what scrolls its band may take it out of sight (a top's sticker drifting up as the
-    // page scrolls it away), its band never (a sticker cut by its own band is a sticker cut)
-    const s = clipped(sticker.getBoundingClientRect(), band.parentElement)
-    if (s.right - s.left < 1 || s.bottom - s.top < 1) continue
-    const after = getComputedStyle(last, '::after')
-    const edged = after.content !== 'none' && after.display !== 'none' && Number(after.opacity) > 0
-    if (edged && meets(s, { left: box.left, right: box.right, top: box.bottom - 1 - room, bottom: box.bottom + 14 })) found.push(`${name(sticker)} meets the edge of ${name(last)}`)
-    if (s.top < box.top - 0.5 || s.left < box.left - 0.5 || s.right > box.right + 0.5 || s.bottom > box.bottom + 0.5) found.push(`${name(sticker)} outside its band ${name(band)}`)
-    // what it could cover: the part of each that shows, and for one outside the band only where the sticker itself is
-    // outside the band (behind the band, a thing is the band's to hide, not the sticker's)
-    for (const el of document.querySelectorAll('button, a[href], input, select, textarea, h1, h2, h3, h4, p, .seal, .panel, .card, .chip')) {
-      if (el.contains(sticker) || sticker.contains(el) || !visible(el)) continue
-      const r = shown(el)
-      if (!meets(s, r)) continue
-      const o = { left: Math.max(s.left, r.left), right: Math.min(s.right, r.right), top: Math.max(s.top, r.top), bottom: Math.min(s.bottom, r.bottom) }
-      const inBand = parts.some((part) => part.contains(el))
-      const behindBand = !inBand && o.left >= box.left - 0.5 && o.right <= box.right + 0.5 && o.top >= box.top - 0.5 && o.bottom <= box.bottom + 0.5
-      if (!behindBand) found.push(`${name(sticker)} covers ${name(el)}`)
-    }
-    if (sticker.tagName === 'IMG') {
-      if (getComputedStyle(sticker).pointerEvents !== 'none') found.push(`${name(sticker)} takes the pointer`)
-      subjects.push({ index: all.indexOf(sticker), name: name(sticker) })
+  let looked = 0
+  for (const sticker of document.querySelectorAll('img.sticker')) {
+    if (!seen(sticker) || sticker.closest('.flying')) continue
+    const hero = sticker.closest('.first-art')   // the first start's own picture, on its own as the sample draws it
+    const tile = sticker.closest('.tile') || hero
+    if (!tile) { found.push(`${name(sticker)} sits in no tile`); continue }
+    const t = tile.getBoundingClientRect()
+    const shown = clipped(t, tile.parentElement)
+    if (shown.right - shown.left < 1 || shown.bottom - shown.top < 1) continue
+    looked++
+    const s = sticker.getBoundingClientRect()
+    if (s.left < t.left - 0.5 || s.top < t.top - 0.5 || s.right > t.right + 0.5 || s.bottom > t.bottom + 0.5) found.push(`${name(sticker)} spills out of its tile`)
+    if (!hero && (s.width > t.width - 4 || s.height > t.height - 4)) found.push(`${name(sticker)} fills its tile to the edge`)
+    const st = getComputedStyle(sticker)
+    if (st.pointerEvents !== 'none') found.push(`${name(sticker)} takes the pointer`)
+    if (st.transform !== 'none' && !/^matrix\(1, 0, 0, 1, /.test(st.transform)) found.push(`${name(sticker)} is turned or scaled (${st.transform})`)
+    for (const el of document.querySelectorAll('button, a[href], input, select, textarea, h1, h2, h3, p, .chip, .tag, .tile')) {
+      if (el === tile || el.contains(tile) || tile.contains(el) || !seen(el)) continue
+      if (meets(shown, clipped(el.getBoundingClientRect(), el.parentElement))) found.push(`${name(sticker)}: its tile meets ${name(el)}`)
     }
   }
-  return { found, subjects }
+  return { found, looked }
 }"""
 # The time-driven motion finished (a sticker at rest, a pop landed); the reader's scroll-driven motion kept.
 SETTLE = r"""() => {
@@ -132,29 +119,6 @@ SETTLE = r"""() => {
     if (a.timeline === document.timeline && t && t.iterations !== Infinity) a.finish()
   }
 }"""
-# How many of a sticker's own pixels (it drawn with no edge anywhere, against the same ground without it) change when
-# the edges come back: none, when nothing paints over it. Takes three PNGs of its box, as base64.
-COMPARE = r"""async ([normal, noEdge, bare]) => {
-  const load = async (b64) => {
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
-    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
-    const g = canvas.getContext('2d')
-    g.drawImage(bitmap, 0, 0)
-    return g.getImageData(0, 0, bitmap.width, bitmap.height).data
-  }
-  const [a, b, c] = await Promise.all([normal, noEdge, bare].map(load))
-  const far = (p, q, i) => Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 36
-  let own = 0
-  let changed = 0
-  for (let i = 0; i < a.length; i += 4) {
-    if (!far(b, c, i)) continue
-    own++
-    if (far(a, b, i)) changed++
-  }
-  return { own, changed }
-}"""
-EDGES_OFF = ".edged::after { visibility: hidden !important; }"
 # Everything that scrolls moved on by `by` pixels, or back to its top (0).
 SCROLL = r"""(by) => {
   for (const el of [document.scrollingElement, ...document.querySelectorAll('*')]) {
@@ -164,8 +128,230 @@ SCROLL = r"""(by) => {
     if ((el === document.scrollingElement || /(auto|scroll)/.test(s.overflowY)) && el.scrollHeight > el.clientHeight + 10) el.scrollTop += by
   }
 }"""
-# A wide window, a phone, and each side of every width the page's layout changes at (1500, 1100 and 760 px).
-LOOK_SIZES = ((1920, 1040), (1501, 900), (1499, 900), (1101, 800), (1100, 800), (761, 900), (760, 900), (393, 852))
+# A wide window, the owner's (1536 x 830 at Windows' 125%), a phone, and each side of every width the page's layout
+# changes at: 1440 (Ask Claude narrower, the target's size and hash folded), 1299 (the menu a rail), 1180 and 899 (one
+# column), with 1600 and 1356 as the owner's other windows.
+LOOK_SIZES = ((1920, 1040), (1600, 900), (1536, 830), (1441, 900), (1440, 900), (1356, 830), (1300, 800), (1299, 800),
+              (1180, 800), (900, 800), (899, 800), (393, 852))
+
+# ---- the case ----
+# Every confidence ladder the page shows: three bars rising, as many lit as REA could go (observed three, derived two,
+# inferred one) in its own colour and the rest unlit; and its word nearby, in the chip, row or step it sits in (as words,
+# or as that row's tooltip and name where the row is narrow). Returns the ladders it looked at, by word, and what it found.
+LADDERS = r"""() => {
+  const seen = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getClientRects().length > 0
+  const colour = (v) => { const t = document.createElement('i'); t.style.color = `var(${v})`; document.body.append(t); const c = getComputedStyle(t).color; t.remove(); return c }
+  const LEVELS = { obs: ['observed', 3, colour('--obs')], der: ['derived', 2, colour('--der')], inf: ['inferred', 1, colour('--inf')] }
+  const off = colour('--line-2')
+  const name = (el) => `${el.tagName.toLowerCase()}${el.classList.length ? `.${[...el.classList].slice(0, 2).join('.')}` : ''}`
+  const found = [], looked = {}
+  for (const l of document.querySelectorAll('.ladder')) {
+    if (!seen(l)) continue
+    const key = Object.keys(LEVELS).find((k) => l.classList.contains(k))
+    const holder = l.closest('.conf, .fchip, .run, .frow-btn, .trail-list li, .tl-run, button, [title]')
+    const where = holder ? name(holder) : name(l.parentElement)
+    if (!key) { found.push(`a ladder with no level in ${where}`); continue }
+    const [word, lit, on] = LEVELS[key]
+    looked[word] = (looked[word] || 0) + 1
+    const bars = [...l.children].filter((b) => b.tagName === 'B')
+    if (bars.length !== 3) { found.push(`${word} ladder in ${where} has ${bars.length} bars`); continue }
+    const heights = bars.map((b) => b.getBoundingClientRect().height)
+    if (!(heights[0] < heights[1] && heights[1] < heights[2])) found.push(`${word} ladder in ${where}: its bars do not rise (${heights.join(', ')})`)
+    const fills = bars.map((b) => getComputedStyle(b).backgroundColor)
+    const want = [0, 1, 2].map((i) => (i < lit ? on : off))
+    if (fills.join() !== want.join()) found.push(`${word} ladder in ${where}: bars ${fills.join(' / ')}, not ${want.join(' / ')}`)
+    if (!holder) { found.push(`${word} ladder alone in ${where}`); continue }
+    const said = [holder.innerText, holder.getAttribute('title'), holder.getAttribute('aria-label')].join(' ').toLowerCase()
+    if (!said.includes(word)) found.push(`${word} ladder in ${where} without its word (“${said.trim().slice(0, 60)}”)`)
+  }
+  return { looked, found }
+}"""
+# RE.matchSteps on made-up steps and findings: what each case matched (finding ids, null for none).
+MATCH_CASES = r"""(() => {
+  const at = (s) => `2026-12-17T10:${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+  const F = (id, tool, args, s, extra = {}) => ({ id, tool, arguments: args, at: at(s), source: 'claude', ...extra })
+  const S = (tool, args, s) => ({ tool, arguments: args, at: at(s), text: tool })
+  const run = { start: at(0), end: at(300) }
+  const ids = (steps, findings, opts = run) => RE.matchSteps(steps, findings, opts).map((e) => (e ? e.id : null))
+  const pin = { url: 'https://docs.example.com', cdp_endpoint: 'http://127.0.0.1:9333', target_id: 'T1' }
+  return {
+    same: ids([S('list_strings', { detail: 'summary' }, 10)], [F('a', 'list_strings', { detail: 'summary' }, 11)]),
+    keyOrder: ids([S('read_bytes', { address: '0x10', length: 4 }, 10)], [F('a', 'read_bytes', { length: 4, address: '0x10' }, 11)]),
+    otherArgs: ids([S('list_strings', { detail: 'summary' }, 10)], [F('a', 'list_strings', { detail: 'complete' }, 11)]),
+    extraArg: ids([S('list_strings', { detail: 'summary' }, 10)], [F('a', 'list_strings', { detail: 'summary', limit: 5 }, 11)]),
+    otherTool: ids([S('list_strings', {}, 10)], [F('a', 'search_strings', {}, 11)]),
+    before: ids([S('list_strings', {}, 10)], [F('a', 'list_strings', {}, 7)]),
+    aMoment: ids([S('list_strings', {}, 10)], [F('a', 'list_strings', {}, 8)]),
+    afterTheRun: ids([S('list_strings', {}, 10)], [F('a', 'list_strings', {}, 310)]),
+    beforeTheRun: ids([S('list_strings', {}, 10)], [F('a', 'list_strings', {}, 30)], { start: at(40), end: at(300) }),
+    byTools: ids([S('list_strings', {}, 10)], [F('a', 'list_strings', {}, 11, { source: 'tools' })]),
+    inOrder: ids([S('list_strings', {}, 10), S('list_strings', {}, 20)], [F('b', 'list_strings', {}, 21), F('a', 'list_strings', {}, 11)]),
+    oneForTwo: ids([S('list_strings', {}, 10), S('list_strings', {}, 20)], [F('a', 'list_strings', {}, 11)]),
+    keptNoArgs: ids([S('list_strings', null, 10)], [F('a', 'list_strings', { detail: 'x'.repeat(5000) }, 11)]),
+    noTool: ids([{ text: 'Starting Claude', at: at(1) }], [F('a', 'list_strings', {}, 2)]),
+    webPinned: ids([S('capture_page', { url: pin.url }, 10)], [F('a', 'capture_page', pin, 11)], { ...run, web: true }),
+    notWebPinned: ids([S('capture_page', { url: pin.url }, 10)], [F('a', 'capture_page', pin, 11)]),
+    stillRunning: ids([S('list_strings', {}, 10)], [F('a', 'list_strings', {}, 900)], { start: at(0), end: '' }),
+  }
+})()"""
+# Every word on the page as drawn: its colour over what is behind it (its own and its parents' grounds, a gradient by its
+# worst stop, opacity taken in) at 4.5:1, or 3:1 for large words (24 px, or 18.66 px bold). Controls turned off are left
+# out, as WCAG leaves them, and so are separators (|, ·), which are marks, not words.
+AA = r"""() => {
+  const parse = (c) => {
+    if (!c) return null
+    let m = c.match(/^rgba?\(([^)]+)\)$/)
+    if (m) { const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1] }
+    m = c.match(/^color\(srgb ([^)]+)\)$/)
+    if (m) { const p = m[1].split(/[\s/]+/).filter(Boolean).map(Number); return [p[0] * 255, p[1] * 255, p[2] * 255, p.length > 3 ? p[3] : 1] }
+    return null
+  }
+  const over = (top, under) => { const a = top[3]; return [top[0] * a + under[0] * (1 - a), top[1] * a + under[1] * (1 - a), top[2] * a + under[2] * (1 - a), 1] }
+  const lum = (c) => { const v = c.slice(0, 3).map((x) => x / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] }
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
+  const stopsOf = (img) => [...img.matchAll(/(rgba?\([^)]+\)|color\(srgb [^)]+\))/g)].map((m) => parse(m[0])).filter(Boolean)
+  const grounds = (el) => {
+    const layers = []
+    for (let n = el; n; n = n.parentElement) {
+      const s = getComputedStyle(n)
+      if (s.backgroundImage && s.backgroundImage !== 'none' && /gradient/.test(s.backgroundImage)) {
+        const stops = stopsOf(s.backgroundImage)
+        if (stops.length) { layers.push(stops); if (stops.every((c) => c[3] >= 1)) return layers }
+      }
+      const bg = parse(s.backgroundColor)
+      if (bg && bg[3] > 0) { layers.push([bg]); if (bg[3] >= 1) return layers }
+    }
+    layers.push([[255, 255, 255, 1]])
+    return layers
+  }
+  const fade = (el) => { let o = 1; for (let n = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity); return o }
+  const name = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${el.classList.length ? `.${[...el.classList].slice(0, 2).join('.')}` : ''}`
+  const found = []
+  let words = 0
+  for (const el of document.querySelectorAll('body *')) {
+    if (['SCRIPT', 'STYLE', 'OPTION', 'TITLE', 'NOSCRIPT'].includes(el.tagName) || el.closest('svg')) continue
+    const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()
+    if (!/[\p{L}\p{N}]/u.test(text)) continue
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+    const r = el.getBoundingClientRect()
+    if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue
+    if (el.closest('[aria-disabled="true"], :disabled, .sr-only')) continue
+    const s = getComputedStyle(el)
+    let fg = parse(s.color)
+    if (!fg || fg[3] === 0) continue
+    fg = [fg[0], fg[1], fg[2], fg[3] * fade(el)]
+    const layers = grounds(el)
+    let bases = layers[layers.length - 1].map((c) => (c[3] < 1 ? over(c, [255, 255, 255, 1]) : c))
+    for (let i = layers.length - 2; i >= 0; i--) bases = layers[i].flatMap((c) => bases.map((b) => over(c, b))).slice(0, 64)
+    const size = parseFloat(s.fontSize), bold = Number(s.fontWeight) >= 700
+    const need = size >= 24 || (size >= 18.66 && bold) ? 3 : 4.5
+    const worst = Math.min(...bases.map((b) => ratio(over(fg, b), b)))
+    words++
+    if (worst < need - 0.005) found.push(`${name(el)} “${text.slice(0, 40)}” ${worst.toFixed(2)} (needs ${need})`)
+  }
+  return { words, found: found.slice(0, 40) }
+}"""
+# The element keyboard focus is on, as a user sees it: whether a ring shows (its outline, its ::after lit in the accent,
+# or the ring of the field it sits in), whether it shows at all (in the window, not cut off by what scrolls it), and what
+# covers it, if anything does. A ring that fades in is taken as it ends.
+FOCUS_STOP = r"""() => {
+  for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish()
+  const el = document.activeElement
+  if (!el || el === document.body) return { name: 'body' }
+  const name = `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${el.classList.length ? `.${[...el.classList].slice(0, 2).join('.')}` : ''} “${(el.getAttribute('aria-label') || el.textContent || el.value || '').trim().slice(0, 30)}”`
+  const parse = (c) => { const m = (c || '').match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1] }
+  const accent = (() => { const t = document.createElement('i'); t.style.color = 'var(--accent)'; document.body.append(t); const c = getComputedStyle(t).color; t.remove(); return c })()
+  const s = getComputedStyle(el)
+  const outline = s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2 && (parse(s.outlineColor) || [0, 0, 0, 0])[3] > 0
+  const after = getComputedStyle(el, '::after').backgroundColor === accent
+  let field = false
+  for (let n = el.parentElement, i = 0; n && i < 3; n = n.parentElement, i++) {
+    const t = getComputedStyle(n)
+    if (n.matches(':focus-within') && t.boxShadow !== 'none' && t.borderTopColor === accent) { field = true; break }
+  }
+  const own = s.boxShadow !== 'none' && s.borderTopColor === accent
+  const r = el.getBoundingClientRect()
+  let box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+  for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) {
+    if (getComputedStyle(n).overflow === 'visible') continue
+    const c = n.getBoundingClientRect()
+    box = { left: Math.max(box.left, c.left), top: Math.max(box.top, c.top), right: Math.min(box.right, c.right), bottom: Math.min(box.bottom, c.bottom) }
+  }
+  box = { left: Math.max(box.left, 0), top: Math.max(box.top, 0), right: Math.min(box.right, innerWidth), bottom: Math.min(box.bottom, innerHeight) }
+  const shows = box.right - box.left >= Math.min(8, r.width) && box.bottom - box.top >= Math.min(8, r.height)
+  let covered = ''
+  if (shows) {
+    const top = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2)
+    if (top && top !== el && !el.contains(top) && !top.contains(el) && !(el.labels && [...el.labels].some((l) => l.contains(top)))) covered = `${top.tagName.toLowerCase()}.${[...top.classList].slice(0, 2).join('.')}`
+  }
+  return { name, ring: outline || after || field || own, shows, covered }
+}"""
+# A hole: in a grid of cards (two or more of its items drawn as boxes of their own), a last row that leaves a card's room
+# empty. Returns the grids looked at and the holes found.
+HOLES = r"""() => {
+  const seen = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getClientRects().length > 0
+  const name = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${el.classList.length ? `.${[...el.classList].slice(0, 3).join('.')}` : ''}`
+  const card = (k) => {
+    const t = getComputedStyle(k), r = k.getBoundingClientRect()
+    return r.width >= 60 && r.height >= 40 && (t.backgroundColor !== 'rgba(0, 0, 0, 0)' || t.boxShadow !== 'none' || t.backgroundImage !== 'none' || parseFloat(t.borderTopWidth) > 0)
+  }
+  const boxed = (k) => card(k) || (!!k.firstElementChild && card(k.firstElementChild))   // a card, or a column of cards
+  const found = []
+  let grids = 0
+  for (const g of document.querySelectorAll('body *')) {
+    const s = getComputedStyle(g)
+    if (!/grid/.test(s.display) || !seen(g)) continue
+    const tracks = s.gridTemplateColumns.split(' ').filter((t) => /px$/.test(t)).map(parseFloat)
+    if (tracks.length < 2) continue
+    const kids = [...g.children].filter((k) => seen(k) && !['absolute', 'fixed'].includes(getComputedStyle(k).position))
+    if (kids.length < 2 || kids.filter(boxed).length < 2) continue
+    grids++
+    const box = g.getBoundingClientRect()
+    const left = box.left + parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth)
+    const right = box.right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth)
+    const rects = kids.map((k) => k.getBoundingClientRect())
+    const lastTop = Math.max(...rects.map((r) => r.top))
+    const spans = rects.filter((r) => r.top <= lastTop + 1 && r.bottom > lastTop + 1).map((r) => [r.left, r.right]).sort((a, b) => a[0] - b[0])
+    let covered = 0, at = left
+    for (const [a, b] of spans) { const from = Math.max(a, at), to = Math.min(b, right); if (to > from) { covered += to - from; at = to } }
+    const empty = right - left - covered - (tracks.length - 1) * (parseFloat(s.columnGap) || 0)
+    if (empty > Math.max(40, Math.min(...tracks) * 0.75)) found.push(`${name(g)}: ${Math.round(empty)} px empty in its last row (${tracks.length} columns, ${kids.length} items)`)
+  }
+  return { grids, found }
+}"""
+# The type scale as drawn: 14 px words, 24 px page titles, no words under 11 px or over 24 px; 36 px buttons and fields
+# (a segmented control 36 px with its 30 px parts), 30 px small ones, 24 px extra-small ones and inline copy buttons.
+TYPE_SCALE = r"""() => {
+  const seen = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getClientRects().length > 0
+  const name = (el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${el.classList.length ? `.${[...el.classList].slice(0, 3).join('.')}` : ''}`
+  const out = { body: getComputedStyle(document.body).fontSize, titles: [], off: [] }
+  for (const el of document.querySelectorAll('body *')) {
+    if (el.closest('svg, .sr-only')) continue
+    const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()
+    if (!text || !seen(el)) continue
+    const size = parseFloat(getComputedStyle(el).fontSize)
+    if (size < 11 || size > 24) out.off.push(`${name(el)} “${text.slice(0, 24)}” ${size} px words`)
+  }
+  for (const h1 of document.querySelectorAll('h1')) if (seen(h1)) out.titles.push(getComputedStyle(h1).fontSize)
+  for (const b of document.querySelectorAll('.btn')) {
+    if (!seen(b)) continue
+    const want = b.matches('.xs, .cp') ? 24 : b.matches('.sm, .small, .segmented .btn') ? 30 : 36
+    const r = b.getBoundingClientRect()
+    if (Math.abs(r.height - want) > 0.5) out.off.push(`${name(b)} “${b.textContent.trim().slice(0, 20)}” ${r.height.toFixed(1)} px tall, not ${want}`)
+    else if (b.matches(':not(.xs, .sm, .small, .square, .cp, .segmented .btn)') && getComputedStyle(b).fontSize !== '14px') out.off.push(`${name(b)} “${b.textContent.trim().slice(0, 20)}” words ${getComputedStyle(b).fontSize}`)
+  }
+  for (const g of document.querySelectorAll('.segmented')) {
+    if (seen(g) && Math.abs(g.getBoundingClientRect().height - 36) > 0.5) out.off.push(`${name(g)} ${g.getBoundingClientRect().height.toFixed(1)} px tall, not 36`)
+  }
+  for (const f of document.querySelectorAll('input.input, select.input')) {
+    if (!seen(f)) continue
+    const want = f.matches('.sm') ? 30 : 36
+    const r = f.getBoundingClientRect()
+    if (Math.abs(r.height - want) > 0.5) out.off.push(`${f.id || name(f)} ${r.height.toFixed(1)} px tall, not ${want}`)
+  }
+  out.off = out.off.slice(0, 30)
+  return out
+}"""
 
 
 def _problem_events(events):
@@ -262,7 +448,7 @@ class PageSmokeTest(unittest.TestCase):
 
     def test_02_subject_page_shows_findings(self):
         self.go(self.httpd.demo["app"])
-        self.until("document.querySelectorAll('#subjectPage:not([hidden]) .ev').length >= 1",
+        self.until("document.querySelectorAll('#subjectPage:not([hidden]) .frow').length >= 1",
                    "the subject page shows no finding")
         self.assert_view_is_sound("subject page")
 
@@ -306,36 +492,60 @@ class PageSmokeTest(unittest.TestCase):
         self.escape()
         self.until(f"!{OPEN_DIALOG}", "Escape did not close the palette")
 
-    def test_07_every_finding_card_opens_and_renders(self):
+    def open_finding(self, key, what="the finding"):
+        """Opens the finding with this key beside the list (a click on its row) and waits for it to be drawn."""
+        row = f"document.querySelector('#subjectPage .frow[data-key={json.dumps(key)}] .frow-btn')"
+        self.until(row, f"{what} is not in the list")
+        if self.page.evaluate(f"{row}.getAttribute('aria-current') !== 'true'"):
+            self.page.evaluate(f"{row}.click()")
+        self.until(f"(() => {{ const fd = document.querySelector('#subjectPage .fd'); return !!fd && !fd.hidden && "
+                   f"{row}.getAttribute('aria-current') === 'true' && !!fd.querySelector('.fd-body'); }})()",
+                   f"{what} did not open beside the list")
+
+    def close_finding(self):
+        if self.page.evaluate("(() => { const fd = document.querySelector('#subjectPage .fd'); return !!fd && !fd.hidden; })()"):
+            self.page.evaluate("document.querySelector('#subjectPage .fd [data-act=close-finding]').click()")
+            self.until("document.querySelector('#subjectPage .fd').hidden", "the open finding did not close")
+
+    def test_07_every_finding_opens_beside_the_list_and_renders(self):
         self.go(self.httpd.demo["app"])
-        self.until("document.querySelectorAll('#subjectPage:not([hidden]) .ev').length >= 5",
+        self.until("document.querySelectorAll('#subjectPage:not([hidden]) .frow').length >= 5",
                    "the subject page lost its findings")
-        self.page.evaluate("document.querySelectorAll('#subjectPage .ev:not([open]) > summary')"
-                           ".forEach((s) => s.click())")
-        self.until("[...document.querySelectorAll('#subjectPage .ev')].every((d) => d.open && "
-                   "d.querySelector('.ev-body') && d.querySelector('.ev-body').textContent.trim().length > 0)",
-                   "a finding card opened without a rendered body")
-        empty = self.page.evaluate("[...document.querySelectorAll('#subjectPage .ev')]"
-                                   ".filter((d) => d.querySelector('.ev-body').getClientRects().length === 0)"
-                                   ".map((d) => d.id)")
-        self.assertEqual(empty, [], "finding bodies that render nothing visible")
-        self.assert_view_is_sound("subject page with every finding open")
+        keys = self.page.evaluate("[...document.querySelectorAll('#subjectPage .frow')].map((li) => li.dataset.key)")
+        empty = []
+        for key in keys:
+            self.open_finding(key)
+            drawn = self.page.evaluate("(() => { const b = document.querySelector('#subjectPage .fd .fd-body');"
+                                       " return b.textContent.trim().length > 0 && b.getClientRects().length > 0; })()")
+            if not drawn:
+                empty.append(key)
+        self.assertEqual(empty, [], "findings that open with nothing drawn")
+        self.assert_view_is_sound("subject page with a finding open")
+        # Esc closes it, and focus goes back to its row
+        self.page.evaluate("document.getElementById('fdTitle').focus()")
+        self.escape()
+        self.until(f"document.querySelector('#subjectPage .fd').hidden && document.activeElement === "
+                   f"document.querySelector('#subjectPage .frow[data-key={json.dumps(keys[-1])}] .frow-btn')",
+                   "Esc did not close the finding and give focus back to its row")
         self.assert_no_page_errors("after opening every finding")
 
     def test_08_website_subject_shows_its_screenshot(self):
         self.go(self.httpd.demo["website"])
-        self.until("document.querySelectorAll('#subjectPage:not([hidden]) .ev').length >= 2",
+        self.until("document.querySelectorAll('#subjectPage:not([hidden]) .frow').length >= 2",
                    "the website subject shows no finding")
-        self.page.evaluate("document.querySelectorAll('#subjectPage .ev:not([open]) > summary')"
-                           ".forEach((s) => s.click())")
-        self.until("[...document.querySelectorAll('#subjectPage .ev-img')].some((img) => img.complete && "
-                   "img.naturalWidth > 0)", "the captured screenshot did not render as an image")
+        loaded = "[...document.querySelectorAll('#subjectPage .fd .ev-img')].some((img) => img.complete && img.naturalWidth > 0)"
+        for key in self.page.evaluate("[...document.querySelectorAll('#subjectPage .frow')].map((li) => li.dataset.key)"):
+            self.open_finding(key)
+            if self.page.wait(loaded, timeout=3, after=0.2):
+                break
+        self.until(loaded, "the captured screenshot did not render as an image")
         self.assert_view_is_sound("website subject page")
+        self.close_finding()
 
     def test_09_subject_without_findings_renders(self):
         self.go(self.httpd.demo["tool"])
         self.until("(() => { const t = document.getElementById('title');"
-                   " return !document.getElementById('subjectPage').hidden && t && /Updater/.test(t.textContent); })()",
+                   " return !document.getElementById('subjectPage').hidden && t && /Sync helper/.test(t.textContent); })()",
                    "the subject without findings did not open")
         self.until("document.querySelector('#panels').textContent.trim().length > 0", "its panels are empty")
         self.assert_view_is_sound("subject page without findings")
@@ -458,7 +668,7 @@ class PageSmokeTest(unittest.TestCase):
         self.enter()
         self.page.pump(0.1)
         self.assertIn(self.active(), ("Cancel Decompile All", "Run Decompile All"), "pressing Cancel dropped focus")
-        self.until("(() => { const s = document.querySelector('#tool-decompile_all .tl-run .tl-run-status');"
+        self.until("(() => { const s = document.querySelector('#tool-decompile_all-body .tl-run .tl-run-status');"
                    " return s && !s.classList.contains('running'); })()", "the cancelled run never ended", timeout=30)
         self.until(f"document.activeElement === {run}", "focus did not come back to Run after the cancel")
 
@@ -491,12 +701,13 @@ class PageSmokeTest(unittest.TestCase):
         self.until(OPEN_DIALOG, "a state-changing tool ran without asking")
         message = self.page.evaluate(f"{OPEN_DIALOG}.textContent")
         self.assertEqual(message.count("change state"), 1, "the question says the same thing twice")
-        self.assertEqual(self.page.evaluate("document.querySelectorAll('#tool-export_evidence_bundle .tl-run').length"), 0,
-                         "the run showed as running behind the question")
+        listed = ("[document.querySelectorAll('#tool-export_evidence_bundle-body .tl-run').length,"
+                  " [...document.querySelectorAll('#tlRuns:not([hidden]) .run .run-text b')].filter((b) => b.textContent === 'Export Evidence Bundle').length]")
+        self.assertEqual(self.page.evaluate(listed), [0, 0], "the run showed as running behind the question")
         self.escape()
         self.until(f"!{OPEN_DIALOG}", "Escape did not close the question")
         self.page.pump(0.3)
-        self.assertEqual(self.page.evaluate("document.querySelectorAll('#tool-export_evidence_bundle .tl-run').length"), 0)
+        self.assertEqual(self.page.evaluate(listed), [0, 0])
         self.assertNotIn("export_evidence_bundle", self.page.evaluate("RE.store.get('tools.recent', [])"),
                          "a tool that never ran went into Recent")
 
@@ -553,21 +764,27 @@ class PageSmokeTest(unittest.TestCase):
         self.assertIn("notice", self.page.evaluate("RE.setupItems(RE.state.checks, RE.state.setup).map((i) => i.id)"))
 
     def test_24_analysis_settings_are_named_and_set_on_enter(self):
+        """REA's analysis settings sit in the subject's settings (the gear in its head): each Keep box says which setting
+        it keeps, and Enter in a value sets it."""
         self.go(self.httpd.demo["app"])
-        self.until("document.querySelector('#pn-analysis .pn-toggle')", "the subject has no Analysis settings panel")
-        self.page.evaluate("{ const t = document.querySelector('#pn-analysis .pn-toggle');"
-                           "if (t.getAttribute('aria-expanded') !== 'true') t.click(); }")
-        self.until("document.querySelector('#pn-analysis input[data-act=keep]')", "no analysis setting was listed",
-                   timeout=30)
-        names = self.page.evaluate("[...document.querySelectorAll('#pn-analysis .pn-setting')].map((li) => "
+        self.until("!document.getElementById('subjectPage').hidden && !document.getElementById('subjectSettings').hidden",
+                   "the subject settings button is not shown")
+        self.page.evaluate("document.getElementById('subjectSettings').click()")
+        self.until(f"{OPEN_DIALOG} && {OPEN_DIALOG}.querySelector('.pn-settings')", "the subject's settings hold no Analysis settings")
+        self.until(f"{OPEN_DIALOG}.querySelector('input[data-act=keep]')", "no analysis setting was listed", timeout=30)
+        names = self.page.evaluate(f"[...{OPEN_DIALOG}.querySelectorAll('.pn-setting')].map((li) => "
                                    "[li.dataset.key, li.querySelector('label.pn-check').textContent])")
+        self.assertTrue(names, "no analysis setting was listed")
         for key, label in names:
             self.assertIn(key, label, "a Keep checkbox does not say which setting it keeps")
-        self.page.evaluate("{ const i = document.querySelector('#pn-analysis input[data-act=value]'); i.focus(); i.value = '120'; }")
+        self.page.evaluate(f"{{ const i = {OPEN_DIALOG}.querySelector('input[data-act=value]'); i.focus(); i.value = '120'; }}")
         self.enter()
         self.until("/ set\\./.test(document.getElementById('live').textContent) || "
-                   "!!document.querySelector('#pn-analysis .field-error:not([hidden])')",
+                   f"!!{OPEN_DIALOG}.querySelector('.field-error:not([hidden])')",
                    "Enter in an analysis setting did nothing")
+        self.page.evaluate("document.activeElement.blur()")
+        self.escape()
+        self.until(f"!{OPEN_DIALOG}", "Escape did not close the subject's settings")
 
     def test_25_a_dropped_file_goes_with_the_question(self):
         self.go(self.httpd.demo["app"])
@@ -695,112 +912,126 @@ class PageSmokeTest(unittest.TestCase):
             self.assertFalse(entry.get("path") and entry.get("path") == found_paths.get(key), f"{key}: its found path was saved as the user's own")
         self.assert_view_is_sound("Settings page with found paths")
 
-    # ---- the studios' shared look (docs/the-look.md) ----
+    # ---- the studio's own look (CLAUDE.md, "The look") ----
 
     def size(self, width, height):
         self.page.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
 
-    def sticker_pixels(self, subjects):
-        """The pixel test: each band sticker's box shot as it is, with the edges hidden, and with the edges and the
-        sticker hidden. None of the sticker's own pixels may change when the edges come back."""
-        said = []
-        width, height = self.page.evaluate("[innerWidth, innerHeight]")
-        for subject in subjects:
-            nth = f"document.querySelectorAll('img.sticker')[{subject['index']}]"
-            box = self.page.evaluate(f"(() => {{ const b = {nth}.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }})()")
-            x, y = max(0, int(box[0]) - 2), max(0, int(box[1]) - 2)
-            clip = {"x": x, "y": y, "width": min(width, int(box[2]) + 3) - x, "height": min(height, int(box[3]) + 3) - y, "scale": 1}
-            if clip["width"] < 8 or clip["height"] < 8:
-                continue
-            shots = [self.page.call("Page.captureScreenshot", {"format": "png", "clip": clip})["data"]]
-            self.page.evaluate(f"(() => {{ const s = new CSSStyleSheet(); s.replaceSync({json.dumps(EDGES_OFF)}); "
-                               "document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; window.__edgesOff = s; })()")
-            shots.append(self.page.call("Page.captureScreenshot", {"format": "png", "clip": clip})["data"])
-            self.page.evaluate(f"(() => {{ {nth}.style.visibility = 'hidden'; }})()")
-            shots.append(self.page.call("Page.captureScreenshot", {"format": "png", "clip": clip})["data"])
-            self.page.evaluate(f"(() => {{ {nth}.style.visibility = ''; "
-                               "document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== window.__edgesOff); })()")
-            seen = self.page.evaluate(f"({COMPARE})({json.dumps(shots)})")
-            if seen["changed"] > 6:
-                said.append(f"{subject['name']}: {seen['changed']} of its {seen['own']} pixels covered by an edge")
-        return said
-
-    def stickers_kept(self, where):
-        """A place looked at as it is and with its scrolling parts moved on a little (a top folded, a pane scrolled): by
-        its boxes both times; by its pixels while the window itself is not scrolled (a shot is cut from the window)."""
-        said, looked = [], 0
-        for by in (0, 140):
-            if by:
-                self.page.evaluate(f"({SCROLL})({by})")
-                self.page.pump(0.4)
-            self.page.evaluate(f"({SETTLE})()")
-            self.page.pump(0.2)
-            seen = self.page.evaluate(f"({STICKERS})(4)")
-            found = list(seen["found"])
-            looked += len(seen["subjects"])
-            if not self.page.evaluate("window.scrollY"):
-                found += self.sticker_pixels(seen["subjects"])
-            said += [f"{where}{' scrolled' if by else ''}: {f}" for f in found]
+    def settled(self):
         self.page.evaluate(f"({SCROLL})(0)")
-        return said, looked
+        self.page.pump(0.3)
+        self.page.evaluate(f"({SETTLE})()")
+        self.page.pump(0.2)
 
-    def test_27_every_sticker_keeps_to_its_band_at_every_width(self):
+    def test_27_every_sticker_sits_flat_in_its_tile_at_every_width(self):
+        """The stickers sit in tiles (the bands and their edges are gone): each wholly inside its tile with room to spare,
+        flat, taking no pointer, its tile clear of everything else, at every width the layout changes at, as the page is
+        and with what scrolls moved on a little."""
         kept, looked = [], 0
         try:
             for width, height in LOOK_SIZES:
                 self.size(width, height)
                 for view in (self.httpd.demo["app"], self.httpd.demo["website"], "~tools", "~settings"):
                     self.go(view)
-                    self.page.pump(1.2)
-                    said, seen = self.stickers_kept(f"{width} {view}")
-                    kept += said
-                    looked += seen
+                    self.page.pump(1.0)
+                    for by in (0, 140):
+                        if by:
+                            self.page.evaluate(f"({SCROLL})({by})")
+                            self.page.pump(0.3)
+                        else:
+                            self.settled()
+                        seen = self.page.evaluate(f"({TILES})()")
+                        kept += [f"{width} {view}{' scrolled' if by else ''}: {f}" for f in seen["found"]]
+                        looked += seen["looked"]
+                    self.page.evaluate(f"({SCROLL})(0)")
+            # the New subject dialog's kinds, each in its tile
+            self.size(1536, 830)
+            self.go("~new")
+            self.until(OPEN_DIALOG, "#~new opened no dialog")
+            self.page.pump(0.5)
+            seen = self.page.evaluate(f"({TILES})()")
+            kept += [f"New subject: {f}" for f in seen["found"]]
+            looked += seen["looked"]
+            self.escape()
+            self.until(f"!{OPEN_DIALOG}", "Escape did not close the New subject dialog")
         finally:
             self.size(self.browser.width, self.browser.height)
         self.assertEqual(kept, [])
-        self.assertGreaterEqual(looked, 60, "too few stickers in a band were looked at for the check to mean anything")
+        self.assertGreaterEqual(looked, 300, "too few stickers were looked at for the check to mean anything")
 
-    def test_28_an_engine_started_before_your_eyes_sends_its_gears_to_the_bar(self):
-        bar = "((document.querySelector('#topArt img') || {}).src || '').split('/static/')[1]"
+    def test_28_an_engine_started_before_your_eyes_shows_in_the_head_and_on_the_bench(self):
+        """Starting a subject's engine shows at once where the eye is: the head says Engine running and the bench's REA
+        lights up. The head's tile keeps the subject's kind (nothing flies to it any more)."""
+        tile = "((document.querySelector('#top .head-tile img') || {}).src || '').split('/static/')[1]"
+        chips = "[...document.querySelectorAll('#status .chip')].map((c) => c.textContent).join(' | ')"
+        rea = "document.querySelector('#bench .inst-rea')"
         self.go(self.httpd.demo["tool"])
-        self.until(f"!document.querySelector('#engineBtn').hidden && {bar}", "the subject's bar with its sticker")
-        if self.page.evaluate(bar) == "art/run.webp":   # its engine was left running: closed first
-            self.page.evaluate("document.querySelector('#engineBtn').click()")
-            self.until(f"{bar} !== 'art/run.webp' && document.querySelector('#engineBtn').dataset.action === 'open'", "the engine closed", timeout=30)
-        before = self.page.evaluate(bar)
-        self.page.evaluate("(() => { window.__flew = []; new MutationObserver(() => { const f = document.querySelector('.flying'); "
-                           "if (f) window.__flew.push(f.src.split('/static/')[1]); }).observe(document.body, { childList: true }); })()")
-        self.page.evaluate("document.querySelector('#engineBtn').click()")
-        self.until(f"{bar} === 'art/run.webp'", "two gears on the bar once the engine runs", timeout=30)
+        self.until(f"!document.getElementById('engineBtn').hidden && {rea} && {tile}", "the subject's head and bench")
+        if self.page.evaluate(f"/Engine running/.test({chips})"):   # its engine was left running: closed first
+            self.page.evaluate("document.getElementById('engineBtn').click()")
+            self.until(f"/Engine stopped/.test({chips}) && {rea}.classList.contains('off')", "the engine closed", timeout=30)
+        before = self.page.evaluate(f"[{tile}, {chips}, {rea}.className]")
+        self.page.evaluate("(() => { window.__flew = []; new MutationObserver(() => { if (document.querySelector('.flying')) "
+                           "window.__flew.push(1); }).observe(document.body, { childList: true, subtree: true }); })()")
+        self.page.evaluate("document.getElementById('engineBtn').click()")
+        self.until(f"/Engine running/.test({chips}) && {rea}.classList.contains('on')",
+                   "the head and the bench do not say the engine runs", timeout=30)
         self.page.pump(0.5)
-        self.assertEqual([before, self.page.evaluate("[...new Set(window.__flew)]")], ["art/subject.webp", ["art/run.webp"]])
+        after = self.page.evaluate(f"[{tile}, document.getElementById('engineBtn').textContent.trim(), window.__flew.length]")
+        self.assertEqual(before[0], "art/subject.webp")
+        self.assertIn("Engine stopped", before[1])
+        self.assertIn("off", before[2].split())
+        self.assertEqual(after, ["art/subject.webp", "Close engine", 0])
 
-    def test_29_the_shared_look_is_drawn(self):
+    def test_29_the_studios_own_look_is_drawn(self):
+        """Its own look, as the owner approved it on 17 Dec 2026: its stylesheets only (the shared brand.css is kept but
+        not loaded), Plus Jakarta Sans, the cool grey ground and the lighter stage, the amber of the chosen subject and the
+        primary button, the kinds' stickers in the menu, and nothing moving on and on; and the amber of the light theme
+        turned up in the dark."""
         was = self.page.evaluate("window.studioTheme.get()")
-        self.page.evaluate("window.studioTheme.set('light')")
+        look = """(() => {
+          const cs = (sel, prop) => { const el = document.querySelector(sel); return el ? getComputedStyle(el)[prop] : null; };
+          return {
+            studio: document.documentElement.dataset.studio,
+            sheets: [...document.styleSheets].map((s) => (s.href || 'inline').split('/static/')[1] || 'inline'),
+            undrawn: [...document.querySelectorAll('img.sticker')].filter((i) => !i.naturalWidth).map((i) => i.src.split('/static/')[1]),
+            faces: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, '')),
+            title: cs('#title', 'fontFamily').split(',')[0].replace(/"/g, ''),
+            ground: cs('body', 'backgroundColor'), stage: cs('#stage', 'backgroundColor'), block: cs('.block', 'backgroundColor'),
+            chosen: [cs('#list .nav-item[aria-current]', 'backgroundColor'), cs('#list .nav-item[aria-current]', 'color')],
+            primary: cs('.btn.primary', 'backgroundImage'), words: cs('#newSubject', 'color'),
+            ring: (() => { document.getElementById('askText').focus(); getComputedStyle(document.getElementById('composer')).borderTopColor;
+              for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
+              const c = cs('#composer', 'borderTopColor'); document.getElementById('askText').blur(); return c; })(),
+            kinds: ['archive.webp', 'subject.webp', 'website.webp'].filter((name) =>
+              ![...document.querySelectorAll('#list .tile img')].some((i) => i.src.endsWith('/art/' + name))),
+            endless: document.getAnimations().filter((a) => a.effect && a.effect.getComputedTiming().iterations === Infinity
+              && !/^(pulse|spin|re-spin|tl-pulse)$/.test(a.animationName || '')).map((a) => a.animationName || 'an animation'),
+          };
+        })()"""
         try:
+            self.page.evaluate("window.studioTheme.set('light')")
             self.go(self.httpd.demo["app"])
-            self.until("document.querySelectorAll('#list .nav-mark img.sticker').length >= 3 && "
+            self.until("document.querySelectorAll('#list .tile img.sticker').length >= 4 && document.querySelector('.btn.primary') && "
                        "[...document.querySelectorAll('img.sticker')].every((i) => i.complete)", "the stickers loaded")
-            look = self.page.evaluate("""(() => {
-              const top = document.getElementById('top');
-              return {
-                studio: document.documentElement.dataset.studio,
-                undrawn: [...document.querySelectorAll('img.sticker')].filter((i) => !i.naturalWidth).map((i) => i.src.split('/static/')[1]),
-                bar: getComputedStyle(top).backgroundColor,
-                teeth: getComputedStyle(top, '::after').content !== 'none',
-                menu: getComputedStyle(document.getElementById('sidebar')).backgroundColor,
-                face: [...document.fonts].some((f) => f.family.replace(/"/g, '') === 'Bricolage Grotesque' && f.status === 'loaded'),
-                kinds: ['archive.webp', 'subject.webp', 'website.webp'].filter((name) =>
-                  ![...document.querySelectorAll('#list .nav-mark img')].some((i) => i.src.endsWith('/art/' + name))),
-                endless: document.getAnimations().filter((a) => a.effect && a.effect.getComputedTiming().iterations === Infinity
-                  && !/^(pulse|spin)$/.test(a.animationName || '')).map((a) => a.animationName || 'an animation'),
-              };
-            })()""")
+            light = self.page.evaluate(look)
+            self.page.evaluate("window.studioTheme.set('dark')")
+            self.page.pump(0.4)
+            dark = self.page.evaluate(look)
         finally:
             self.page.evaluate(f"window.studioTheme.set({json.dumps(was)})")
-        self.assertEqual(look, {"studio": "reverse", "undrawn": [], "bar": "rgb(168, 82, 10)", "teeth": True, "menu": "rgb(67, 42, 8)",
-                                "face": True, "kinds": [], "endless": []})
+        self.assertEqual({k: light[k] for k in ("studio", "sheets", "undrawn", "title", "kinds", "endless")},
+                         {"studio": "reverse", "sheets": ["app.css", "css/render.css", "css/tools.css", "css/panels.css", "attach.css"],
+                          "undrawn": [], "title": "Plus Jakarta Sans", "kinds": [], "endless": []})
+        self.assertIn("Plus Jakarta Sans", light["faces"])
+        self.assertNotIn("Bricolage Grotesque", light["faces"], "the shared look's face is loaded")
+        self.assertEqual([light["ground"], light["stage"], light["block"]], ["rgb(235, 238, 243)", "rgb(246, 247, 250)", "rgb(255, 255, 255)"])
+        self.assertEqual(light["chosen"], ["rgb(166, 74, 8)", "rgb(255, 255, 255)"])
+        self.assertTrue(light["primary"].endswith("rgb(180, 83, 10))"), light["primary"])
+        self.assertEqual([light["words"], light["ring"]], ["rgb(154, 69, 7)", "rgb(180, 83, 10)"])
+        self.assertEqual([dark["ground"], dark["stage"], dark["block"]], ["rgb(14, 18, 25)", "rgb(21, 26, 34)", "rgb(27, 33, 43)"])
+        self.assertEqual(dark["chosen"], ["rgb(166, 74, 8)", "rgb(255, 255, 255)"])
+        self.assertEqual([dark["words"], dark["ring"]], ["rgb(246, 178, 107)", "rgb(242, 161, 74)"])
 
     def test_30_a_poll_while_settings_is_being_drawn_changes_nothing(self):
         """Settings reads its values before it draws its sections. A poll that lands in between (as one did while these
@@ -885,7 +1116,7 @@ class PageSmokeTest(unittest.TestCase):
         self.until(f"location.hash === {json.dumps('#' + tool)}", "Open did not open the subject")
         self.right_click(f"document.querySelector('#list li[data-slug=\"{tool}\"]')")
         self.choose("Subject settings")
-        self.until(f"{OPEN_DIALOG} && {OPEN_DIALOG}.querySelector('#sd-name').value === 'Updater utility'",
+        self.until(f"{OPEN_DIALOG} && {OPEN_DIALOG}.querySelector('#sd-name').value === 'Sync helper 0.9'",
                    "Subject settings did not open the subject's own dialog")
         self.escape()
         self.until(f"!{OPEN_DIALOG}", "Escape did not close Subject settings")
@@ -919,32 +1150,35 @@ class PageSmokeTest(unittest.TestCase):
         self.assertFalse((self.tmp / "data" / "subjects" / slug).exists(), "its folder on this PC is still there")
         self.assertTrue(sample.exists(), "the target file itself was touched")
 
-        # a finding: Open, then what the buttons in it do, Delete finding last
+        # a finding: Open, then what the buttons beside it do, Delete finding last
         self.go(app)
-        self.until("document.querySelectorAll('#subjectPage:not([hidden]) .pn-card').length >= 3", "the subject's findings")
-        card = "document.querySelector('#subjectPage .pn-card')"
-        tool_name = self.page.evaluate("document.querySelector('#subjectPage .pn-card small').textContent.split(' · ')[0]")
+        self.until("document.querySelectorAll('#subjectPage:not([hidden]) .frow').length >= 3", "the subject's findings")
+        self.close_finding()
+        card = "document.querySelector('#subjectPage .frow')"
+        tool_name = self.page.evaluate(f"{card}.dataset.tool")
+        self.assertTrue(tool_name, "the newest finding names no tool")
         items = self.options_of(card)
         labels = [label for label, *_ in items]
-        self.assertEqual(labels[0], "Close" if self.page.evaluate(f"{card}.querySelector('.ev').open") else "Open")
+        self.assertEqual(labels[0], "Open")
         for label in ("Run again", f"Open {tool_name} in Tools", "Copy JSON"):
             self.assertIn(label, labels)
         self.assertLess(labels.index("Run again"), labels.index(f"Open {tool_name} in Tools"))
         self.assertLess(labels.index(f"Open {tool_name} in Tools"), labels.index("Copy JSON"))
         self.assertEqual(items[-1], ["Delete finding", True, False])
         self.assertEqual([label for label, danger, _ in items if danger], ["Delete finding"])
-        if labels[0] == "Close":
-            self.choose("Close")
-            self.until(f"!{card}.querySelector('.ev').open", "Close did not close the finding")
-            self.right_click(card)
         self.choose("Open")
-        self.until(f"{card}.querySelector('.ev').open && {card}.querySelector('.ev-body')", "Open did not open the finding")
-        before, first = self.page.evaluate(f"[document.querySelectorAll('#subjectPage .pn-card').length, {card}.dataset.key]")
+        opened = f"!document.querySelector('#subjectPage .fd').hidden && {card}.querySelector('.frow-btn').getAttribute('aria-current') === 'true'"
+        self.until(opened, "Open did not open the finding beside the list")
+        self.assertEqual(self.options_of(card)[0][0], "Close", "an open finding's first option is not Close")
+        self.choose("Close")
+        self.until("document.querySelector('#subjectPage .fd').hidden", "Close did not close the finding")
+        before, first = self.page.evaluate(f"[document.querySelectorAll('#subjectPage .frow').length, {card}.dataset.key]")
         self.right_click(card)
         self.choose("Run again")
-        self.until(f"document.querySelector('#subjectPage .pn-card[data-key=\"{first}\"] .ev-page')",
-                   "Run again showed no result in the finding", timeout=40)
-        self.until(f"document.querySelectorAll('#subjectPage .pn-card').length === {before + 1}", "Run again added no finding")
+        self.until(f"document.querySelectorAll('#subjectPage .frow').length === {before + 1}", "Run again added no finding", timeout=40)
+        self.until(f"{card}.dataset.key !== {json.dumps(first)} && {opened}",
+                   "Run again did not open its result, the newest finding, beside the list", timeout=20)
+        self.close_finding()
         # Delete finding: asked first, then gone from the page and from this PC
         key = self.page.evaluate(f"{card}.dataset.key")
         total = lambda: self.page.evaluate(f"RE.api('/api/evidence?slug={app}').then((r) => r.total)")  # noqa: E731
@@ -954,7 +1188,7 @@ class PageSmokeTest(unittest.TestCase):
         self.until(OPEN_DIALOG, "Delete finding asked nothing")
         self.assertIn("Delete this finding?", self.page.evaluate(f"{OPEN_DIALOG}.textContent"))
         self.confirm_in_dialog("Delete finding")
-        self.until(f"!document.querySelector('#subjectPage .pn-card[data-key=\"{key}\"]')", "the finding stayed on the page")
+        self.until(f"!document.querySelector('#subjectPage .frow[data-key=\"{key}\"]')", "the finding stayed on the page")
         self.assertEqual(total(), had - 1, "the finding is still kept")
 
         # Claude's reply: its copy button, in its words
@@ -968,58 +1202,66 @@ class PageSmokeTest(unittest.TestCase):
         self.page.evaluate("document.querySelector('#toolsPage .tl-cat[data-view=\"all\"]').click();"
                            "{ const t = document.getElementById('tool-binary_overview'); if (t.classList.contains('open')) t.querySelector('.tl-toggle').click(); }")
         box = "document.getElementById('tool-binary_overview')"
+        body = "document.getElementById('tool-binary_overview-body')"
         star = "Remove from favourites" if self.page.evaluate("RE.store.get('tools.favourites', []).includes('binary_overview')") else "Add to favourites"
         self.assertEqual([label for label, *_ in self.options_of(box)], ["Open", star])
         self.choose("Open")
-        self.until(f"{box}.classList.contains('open') && {box}.querySelector('form')", "Open did not open the tool")
+        self.until(f"{box}.classList.contains('open') && {body} && !{body}.hidden && {body}.querySelector('form')",
+                   "Open did not open the tool's form beside the list")
         self.assertEqual([label for label, *_ in self.options_of(box)],
                          ["Close", "Run", star, "Reset", "Copy arguments", "Paste arguments…"])
-        runs = self.page.evaluate(f"{box}.querySelectorAll('.tl-run').length")
+        runs = self.page.evaluate(f"{body}.querySelectorAll('.tl-run').length")
         self.choose("Run")
-        self.until(f"{box}.querySelectorAll('.tl-run').length === {min(runs + 1, 5)} && "
-                   f"!{box}.querySelector('.tl-run .tl-run-status').classList.contains('running')", "Run ran nothing", timeout=40)
-        run = f"{box}.querySelector('.tl-run')"
+        self.until(f"{body}.querySelectorAll('.tl-run').length === {min(runs + 1, 5)} && "
+                   f"!{body}.querySelector('.tl-run .tl-run-status').classList.contains('running')", "Run ran nothing", timeout=40)
+        # the same run, listed under the tools as a run on the subject: Show in findings, Remove last
+        listed = "[...document.querySelectorAll('#tlRuns .run')].find((r) => r.querySelector('.run-text b').textContent === 'Binary Overview')"
+        self.until(listed, "the run is not listed under the tools")
+        self.assertEqual(self.options_of(listed), [["Show in findings", False, False], ["Remove this result", True, False]])
+        self.escape()
+        self.until("!document.querySelector('.ctx-menu')", "Escape did not close the list")
+        run = f"{body}.querySelector('.tl-run')"
         self.assertEqual(self.options_of(run), [["Show in findings", False, False], ["Remove this result", True, False]])
         self.choose("Remove this result")
-        self.until(f"{box}.querySelectorAll('.tl-run').length === {min(runs + 1, 5) - 1}", "Remove this result removed nothing")
+        self.until(f"{body}.querySelectorAll('.tl-run').length === {min(runs + 1, 5) - 1}", "Remove this result removed nothing")
         self.assert_no_page_errors("using the right-click options")
 
-    # ---- the Tools page's top (docs/the-look.md) ----
+    # ---- one head for every page ----
 
-    def test_32_the_tools_page_opens_with_the_tall_top_settings_has(self):
-        """Every page opens with a band of the studio's colour, its own sticker inside (docs/the-look.md). A subject's bar
-        is compact, as a workspace's is; the Tools page, a page of its own, opens with the tall top Settings has (its
-        title large over a hand's stroke, its sticker large, a phone's sticker kept) at every width the layout changes
-        at. The top folds as the page scrolls, and the tools' side, held in view as the list scrolls, stays wholly in
-        view under it at every point of the fold, on a window short enough that the side scrolls on its own."""
-        top = """(() => { const h1 = document.getElementById('title'), art = document.querySelector('#topArt img');
-          return { height: Math.round(document.getElementById('top').getBoundingClientRect().height),
-                   title: getComputedStyle(h1).fontSize, stroke: getComputedStyle(h1, '::after').content !== 'none',
-                   art: art && art.getClientRects().length ? art.offsetWidth : 0 }; })()"""   # its size, not its tilted box
+    def test_32_tools_and_settings_share_the_subjects_head_and_the_tools_side_stays_in_view(self):
+        """Every page opens with the same head: its tile and sticker, its 24 px title (CLAUDE.md, "The look"). Tools and
+        Settings, pages of their own, have the very same head, its height too wherever the head's buttons sit beside the
+        title (from 900 px; under it they take a line of their own, and only Tools has any); a subject's has the same
+        tile, title and sticker. The head stays put as the page under it scrolls, and the tools' side, held in view
+        as the list scrolls, stays wholly in view under it, on a window short enough that the side scrolls on its own."""
+        top = """(() => { const head = document.getElementById('top'), h1 = document.getElementById('title'), tile = head.querySelector('.head-tile');
+          const img = tile && tile.querySelector('img');
+          return { height: Math.round(head.getBoundingClientRect().height), title: getComputedStyle(h1).fontSize,
+                   tile: tile && tile.getClientRects().length ? Math.round(tile.getBoundingClientRect().width) : 0,
+                   art: img && img.getClientRects().length ? Math.round(img.getBoundingClientRect().width) : 0 }; })()"""
         side = """(() => { const page = document.getElementById('toolsPage'), side = page.querySelector('.tl-side');
           const p = page.getBoundingClientRect(), s = side.getBoundingClientRect();
-          return { top: document.getElementById('top').getBoundingClientRect().height, held: Math.abs(s.top - p.top
-                   - parseFloat(getComputedStyle(page).paddingTop)) <= 1, below: s.bottom - p.bottom,
-                   tight: side.scrollHeight > p.bottom - s.top }; })()"""
+          return { top: Math.round(document.getElementById('top').getBoundingClientRect().height), held: Math.abs(s.top - p.top
+                   - parseFloat(getComputedStyle(page).paddingTop)) <= 1, below: s.bottom - Math.min(p.bottom, innerHeight),
+                   tight: side.scrollHeight > side.clientHeight + 1 }; })()"""
         seen, tops, held, cut, tight = {}, [], [], [], False
         try:
             for width, height in LOOK_SIZES:
                 self.size(width, height)
-                for view, ready in (("~settings", "#settingsPage .settings"), ("~tools", "#toolsPage .tl-tool")):
+                for view, ready in (("~settings", "#settingsPage .settings"), ("~tools", "#toolsPage .tl-tool"),
+                                    (self.httpd.demo["app"], "#subjectPage .frow")):
                     self.go(view)
-                    self.until(f"!!document.querySelector({json.dumps(ready)}) && document.querySelector('#topArt img')"
-                               " && document.querySelector('#topArt img').complete", f"{view} at {width} px")
-                    self.page.evaluate(f"({SCROLL})(0)")
-                    self.page.pump(0.4)
-                    self.page.evaluate(f"({SETTLE})()")
-                    self.page.pump(0.2)
+                    self.until(f"!!document.querySelector({json.dumps(ready)}) && document.querySelector('#top .head-tile img')"
+                               " && document.querySelector('#top .head-tile img').complete", f"{view} at {width} px")
+                    self.settled()
                     seen[view, width] = self.page.evaluate(top)
-            # the fold, where the page scrolls in its own pane and the side is held (from 1181 px), on a window a little
-            # shorter than the side needs under the folded top
-            self.size(1440, 900)
+            # the side, held as the list scrolls, on a window a little shorter than the side needs
+            self.size(1536, 830)
+            self.go("~tools")
+            self.until("document.querySelector('#toolsPage .tl-side')", "the Tools page")
             self.page.pump(0.4)
-            self.size(1440, self.page.evaluate("document.querySelector('#toolsPage .tl-side').scrollHeight") + 120)
-            for by in (0, 40, 70, 90, 110, 130, 140, 200, 400):
+            self.size(1536, self.page.evaluate("document.querySelector('#toolsPage .tl-side').scrollHeight") + 60)
+            for by in (0, 40, 90, 140, 200, 400, 1200):
                 self.page.evaluate(f"document.getElementById('toolsPage').scrollTop = {by}")
                 self.page.pump(0.3)
                 now = self.page.evaluate(side)
@@ -1032,15 +1274,548 @@ class PageSmokeTest(unittest.TestCase):
         finally:
             self.page.evaluate(f"({SCROLL})(0)")
             self.size(self.browser.width, self.browser.height)
+        app = self.httpd.demo["app"]
+        same = ("title", "tile", "art")
         differ = {width: [seen["~tools", width], seen["~settings", width]] for width, _ in LOOK_SIZES
-                  if seen["~tools", width] != seen["~settings", width]}
-        self.assertEqual(differ, {}, "the Tools page's top is not Settings' (its height, title, stroke and sticker; Tools first)")
-        self.assertEqual([width for width, _ in LOOK_SIZES if not seen["~tools", width]["art"]], [], "the Tools page's top has no sticker")
-        self.assertEqual([width for width, _ in LOOK_SIZES if width > 760 and seen["~tools", width]["height"] < 150], [],
-                         "the Tools page's top is not tall")
-        self.assertLess(tops[-1], tops[0], "the Tools page's top did not fold as the page scrolled")
+                  if seen["~tools", width] != seen["~settings", width]
+                  and (width >= 900 or {k: seen["~tools", width][k] for k in same} != {k: seen["~settings", width][k] for k in same})}
+        self.assertEqual(differ, {}, "the Tools page's head is not Settings' (its height, title, tile and sticker; Tools first)")
+        unlike = {width: [seen[app, width], seen["~settings", width]] for width, _ in LOOK_SIZES
+                  if {k: seen[app, width][k] for k in same} != {k: seen["~settings", width][k] for k in same}}
+        self.assertEqual(unlike, {}, "a subject's head has another title, tile or sticker than Settings' (the subject first)")
+        self.assertEqual([width for width, _ in LOOK_SIZES if seen["~tools", width]["title"] != "24px"], [], "a title is not 24 px")
+        self.assertEqual([width for width, _ in LOOK_SIZES if not seen["~tools", width]["art"]], [], "a head has no sticker")
+        self.assertEqual(len(set(tops)), 1, f"the head moved as the page under it scrolled ({tops})")
         self.assertEqual(cut, [])
         self.assertTrue(held and tight, f"the side was never held with less room than it needs (held at {held})")
+
+    # ---- the case: What's established beside Still open ----
+
+    def engine_running(self, slug, unknowns=True):
+        """Opens the subject with its engine running (started from its head if it is not), with REA's open questions
+        listed when `unknowns`."""
+        self.go(slug)
+        self.until("!document.getElementById('subjectPage').hidden && !document.getElementById('engineBtn').hidden",
+                   "the subject page did not open")
+        self.until("!(RE.state.job && RE.state.job.status === 'running')", "an earlier run did not end", timeout=60)
+        state = "((RE.current() || {}).engine || {}).state"
+        if self.page.evaluate(state) != "running":
+            self.page.evaluate("document.getElementById('engineBtn').click()")
+        self.until(f"{state} === 'running'", "the subject's engine did not start", timeout=40)
+        if unknowns:
+            self.until("document.querySelectorAll('#subjectPage .uq-item').length >= 1", "Still open lists no question", timeout=30)
+
+    def demo_unknowns(self):
+        import fake_rea
+        return fake_rea.DEMO_UNKNOWNS
+
+    def test_33_the_case_sets_what_is_established_beside_what_is_still_open(self):
+        """A subject's page is the case: What's established (the findings its evidence.jsonl keeps, newest first) beside
+        Still open (REA's own unknowns, read from list_unknowns while its engine runs: counts by status, each question
+        with its severity, its evidence for and against, Verify and Audit with Claude, and Record)."""
+        app = self.httpd.demo["app"]
+        unknowns = self.demo_unknowns()
+        self.size(1536, 830)
+        try:
+            self.engine_running(app)
+            self.close_finding()
+            self.until(f"document.querySelectorAll('#subjectPage .uq-item').length === {len(unknowns)}", "Still open lists REA's questions")
+            columns = self.page.evaluate("""(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+              const f = r('#pn-findings'), u = r('#pn-unknowns'); return [f.right <= u.left, Math.abs(f.top - u.top) < 2]; })()""")
+            self.assertEqual(columns, [True, True], "What's established and Still open are not side by side")
+            keys = self.page.evaluate("[...document.querySelectorAll('#pn-findings .frow')].map((li) => li.dataset.key)")
+            kept = self.page.evaluate(f"RE.api('/api/evidence?slug={app}&limit=200').then((r) => r.items.map((e) => e.id || ('seq-' + e.seq)))")
+            self.assertEqual(keys, kept, "What's established is not the findings kept, newest first")
+            rows = self.page.evaluate("""[...document.querySelectorAll('#pn-unknowns .uq-item')].map((li) => ({
+              key: li.dataset.key, question: li.querySelector('.uq-q').textContent.trim(),
+              status: (li.querySelector('.st') || {}).textContent, severity: (li.querySelector('.sev') || {}).textContent,
+              evidence: [...li.querySelectorAll('.ev')].map((b) => (b.title || '') + ' ' + b.textContent) }))""")
+            self.assertEqual([r["question"] for r in rows], [u["question"] for u in unknowns])
+            self.assertEqual([r["status"] for r in rows], [u["status"] for u in unknowns])
+            self.assertEqual([r["severity"] for r in rows], [u["severity"] for u in unknowns])
+            for r, u in zip(rows, unknowns):
+                for ev in u["supporting_evidence_ids"] + u["contradicting_evidence_ids"]:
+                    self.assertTrue(any(ev in e for e in r["evidence"]), f"{u['question']}: {ev} is not among its evidence ({r['evidence']})")
+            counts = Counter(u["status"] for u in unknowns)
+            tiles = self.page.evaluate("[...document.querySelectorAll('#pn-unknowns .glance .g')].map((g) => "
+                                       "[g.querySelector('small').textContent, Number(g.querySelector('b').textContent)])")
+            self.assertEqual(dict(tiles), dict(counts), "the counts by status are not REA's")
+            # a count is a filter: only its questions, then all again
+            self.page.evaluate("document.querySelector('#pn-unknowns .glance .g-open').click()")
+            self.until(f"document.querySelectorAll('#pn-unknowns .uq-item').length === {counts['open']}", "the open count did not filter")
+            self.page.evaluate("document.querySelector('#pn-unknowns .glance .g-open').click()")
+            self.until(f"document.querySelectorAll('#pn-unknowns .uq-item').length === {len(unknowns)}", "the filter did not clear")
+            # every question opens to Verify and Audit with Claude (a resolved one keeps its resolution); Record is in the head
+            self.page.evaluate("document.querySelectorAll('#pn-unknowns .uq-q[aria-expanded=false]').forEach((q) => q.click())")
+            self.page.pump(0.3)
+            acts = self.page.evaluate("""[...document.querySelectorAll('#pn-unknowns .uq-item')].map((li) =>
+              [...li.querySelectorAll('.uq-more button')].map((b) => b.textContent.trim()).filter(Boolean))""")
+            for u, buttons in zip(unknowns, acts):
+                if u["status"] != "resolved":
+                    self.assertIn("Verify", buttons, u["question"])
+                    self.assertIn("Audit with Claude", buttons, u["question"])
+            self.assertTrue(self.page.evaluate("[...document.querySelectorAll('#pn-unknowns .block-acts button')]"
+                                               ".some((b) => b.textContent.trim() === 'Record')"), "Still open has no Record")
+            self.page.evaluate("document.querySelectorAll('#pn-unknowns .uq-q[aria-expanded=true]').forEach((q) => q.click())")
+            self.assert_view_is_sound("the case")
+        finally:
+            self.size(self.browser.width, self.browser.height)
+
+    def test_34_still_open_says_the_engine_must_run_and_shows_nothing_from_before(self):
+        """REA keeps its open questions in its running engine and drops them when it closes, so Still open never shows a
+        list from before as if it were current: with the engine closed it says so plainly, with Start engine."""
+        closed_note = ("(() => { const c = document.querySelector('#pn-unknowns .closed'); return !!c && !c.hidden && "
+                       "/Shown while the engine runs/.test(c.textContent) && !!c.querySelector('[data-act=u-start]') && "
+                       "![...document.querySelectorAll('#pn-unknowns .uq-item, #pn-unknowns .glance .g')].some((el) => el.getClientRects().length); })()")
+        self.go(self.httpd.demo["older"])
+        self.until("document.querySelectorAll('#subjectPage .frow').length >= 3", "the older subject's findings")
+        self.until(closed_note, "a subject whose engine is closed does not say Still open needs it running")
+        # the subject whose engine runs: its questions, then closed: none of them left on the page
+        self.engine_running(self.httpd.demo["app"])
+        self.page.evaluate("document.getElementById('engineBtn').click()")
+        self.until("((RE.current() || {}).engine || {}).state === 'stopped'", "the engine did not close", timeout=30)
+        self.until(closed_note, "closing the engine left its questions on the page")
+        # Start engine, from Still open itself: the questions come back
+        self.page.evaluate("document.querySelector('#pn-unknowns .closed [data-act=u-start]').click()")
+        self.until(f"document.querySelectorAll('#pn-unknowns .uq-item').length === {len(self.demo_unknowns())}",
+                   "Start engine in Still open did not bring REA's questions", timeout=40)
+
+    def test_35_every_ladder_has_its_bars_and_its_word(self):
+        """REA's confidence as a ladder: observed three bars, derived two, inferred one, each in its colour, always with
+        its word nearby; each finding's the confidence REA gave it. On the rows, the open finding, the filter chips,
+        What Claude ran and the Tools page's runs."""
+        self.engine_running(self.httpd.demo["app"], unknowns=False)
+        self.close_finding()
+        found, looked = [], Counter()
+        seen = self.page.evaluate(f"({LADDERS})()")
+        found += seen["found"]
+        looked.update(seen["looked"])
+        # each row's ladder is the confidence REA gave that finding (none where it gave none)
+        rows = self.page.evaluate("""RE.api('/api/evidence?slug=' + RE.current().slug + '&limit=200').then((r) => r.items.map((e) => {
+          const c = e.evidence && typeof e.evidence === 'object' ? e.evidence.confidence : null;
+          const li = document.querySelector(`#pn-findings .frow[data-key="${e.id}"]`);
+          const l = li && li.querySelector('.frow-btn > .ladder');
+          return [e.tool, e.error ? 'failed' : ({ observed: 'obs', derived: 'der', inferred: 'inf' })[c] || 'none',
+                  !li ? 'not listed' : l ? (['obs', 'der', 'inf'].find((k) => l.classList.contains(k)) || 'empty')
+                    : li.querySelector('.frow-mark.bad') ? 'failed' : 'none'];
+        }))""")
+        self.assertEqual([r for r in rows if r[1] != r[2]], [], "rows whose ladder is not the confidence REA gave (tool, REA's, drawn)")
+        # the open finding's chip, the trail and the filter chips
+        self.open_finding(self.page.evaluate("document.querySelector('#pn-findings .frow[data-tool=procedure_pseudo_code]').dataset.key"),
+                          "Procedure Pseudo Code")
+        seen = self.page.evaluate(f"({LADDERS})()")
+        found += seen["found"]
+        looked.update(seen["looked"])
+        self.assertTrue(self.page.evaluate("/derived/.test((document.querySelector('#subjectPage .fd-head .conf.der') || {}).textContent)"),
+                        "the open finding's head does not say derived beside its ladder")
+        self.close_finding()
+        self.go("~tools")
+        self.until("document.querySelectorAll('#tlRuns:not([hidden]) .run .ladder').length >= 1", "the Tools page lists no finished run")
+        seen = self.page.evaluate(f"({LADDERS})()")
+        found += seen["found"]
+        looked.update(seen["looked"])
+        self.assertEqual(found, [])
+        self.assertTrue(all(looked[word] >= 2 for word in ("observed", "derived", "inferred")), f"too few ladders of each kind: {dict(looked)}")
+
+    def test_36_what_claude_ran_matches_steps_to_findings_and_never_guesses(self):
+        """Claude's answer ends with the tools it ran, each one click from the finding it recorded, matched by the tool,
+        the arguments and the time and nothing else; a step with no finding so matched shows no ladder."""
+        cases = self.page.evaluate(MATCH_CASES)
+        self.assertEqual(cases, {
+            "same": ["a"], "keyOrder": ["a"], "otherArgs": [None], "extraArg": [None], "otherTool": [None], "before": [None],
+            "aMoment": ["a"], "afterTheRun": [None], "beforeTheRun": [None], "byTools": [None], "inOrder": ["a", "b"],
+            "oneForTwo": ["a", None], "keptNoArgs": [None], "noTool": [None], "webPinned": ["a"], "notWebPinned": [None],
+            "stillRunning": ["a"]})
+        app = self.httpd.demo["app"]
+        self.engine_running(app, unknowns=False)
+        self.close_finding()
+        # the demo's answer: six calls, each a button with its finding's ladder, opening that finding
+        trail = "[...document.querySelectorAll('#messages .msg.claude')][IDX].querySelectorAll('.trail-list li')"
+        first = trail.replace("IDX", "0")
+        self.until(f"{first}.length === 6", "the demo's answer has no trail of its six calls")
+        steps = self.page.evaluate(f"""[...{first}].map((li) => {{ const b = li.querySelector('button.trail-row'), l = li.querySelector('.ladder');
+          return [li.querySelector('.mono').textContent.split(' · ')[0], !!b, l ? ['obs', 'der', 'inf'].find((k) => l.classList.contains(k)) : null]; }})""")
+        self.assertEqual(steps, [["list_strings", True, "obs"], ["inspect_android_package", True, "obs"], ["search_strings", True, "obs"],
+                                 ["trace_android_references", True, "inf"], ["procedure_pseudo_code", True, "der"], ["get_call_graph", True, "der"]])
+        self.page.evaluate(f"[...{first}][4].querySelector('button').click()")
+        self.until("!document.querySelector('#subjectPage .fd').hidden && document.getElementById('fdTitle').textContent === 'Procedure Pseudo Code' && "
+                   "document.querySelector('#pn-findings .frow-btn[aria-current=true]').closest('.frow').dataset.tool === 'procedure_pseudo_code'",
+                   "a step did not open its own finding")
+        self.close_finding()
+        # a call whose arguments were too long to keep: its finding is recorded, its step stays unmatched, with no ladder
+        count = self.page.evaluate("document.querySelectorAll('#messages .msg.claude').length")
+        with support.env(FAKE_CLAUDE_TOOL="list_strings,inspect_android_package",
+                         FAKE_CLAUDE_ARGS=json.dumps([{"detail": "summary", "note": "x" * 5000}, {}])):
+            self.page.evaluate("{ const box = document.getElementById('askText'); box.focus(); box.value = 'List the strings, then the package.';"
+                               " box.dispatchEvent(new Event('input', {bubbles: true})); document.getElementById('sendBtn').click(); }")
+            self.until(f"document.querySelectorAll('#messages .msg.claude').length === {count + 1} && "
+                       "!(RE.state.job && RE.state.job.status === 'running')", "Claude's answer did not come", timeout=60)
+        last = trail.replace("IDX", str(count))
+        self.until(f"{last}.length === 2", "the answer's trail does not list its two calls")
+        self.page.pump(0.5)
+        steps = self.page.evaluate(f"""[...{last}].map((li) => [li.querySelector('.mono').textContent.split(' · ')[0], !!li.querySelector('button.trail-row'),
+          !!li.querySelector('.ladder'), !!li.querySelector('.trail-none'), li.title || (li.querySelector('button') || {{}}).title || ''])""")
+        self.assertEqual([s[:4] for s in steps], [["list_strings", False, False, True], ["inspect_android_package", True, True, False]])
+        self.assertIn("no finding matched", steps[0][4])
+        recorded = self.page.evaluate(f"RE.api('/api/evidence?slug={app}&tool=list_strings').then((r) => r.items.some((e) => "
+                                      "e.arguments && e.arguments.note && e.arguments.note.length === 5000))")
+        self.assertTrue(recorded, "the call's finding was not recorded")
+
+    def test_37_a_finding_shows_what_it_bears_on(self):
+        """Bears on: an open finding lists REA's open questions whose evidence names it (for or against), with their
+        status, and the other findings that bear on each the same way; a question opens in Still open."""
+        self.engine_running(self.httpd.demo["app"])
+
+        def row(tool):
+            return self.page.evaluate(f"document.querySelector('#pn-findings .frow[data-tool={tool}]').dataset.key")
+        box = """[...document.querySelectorAll('#subjectPage .fd .links .row')].map((r) => [r.classList.contains('sub') ? 'sub' : 'q',
+          (r.querySelector('.st') || {}).textContent || '', r.classList.contains('sub') ? (r.querySelector('.ev') || {}).title || '' : (r.querySelector('.link-q') || {}).textContent || '',
+          r.classList.contains('sub') ? (r.querySelector('.other') || {}).textContent || '' : (r.querySelector('.tag') || {}).textContent || ''])"""
+        self.open_finding(row("search_strings"), "Search Strings")
+        self.until("!document.querySelector('#subjectPage .fd .links').hidden && document.querySelectorAll('#subjectPage .fd .links .row').length >= 2",
+                   "the open finding does not say what it bears on")
+        self.assertEqual(self.page.evaluate(box), [["q", "investigating", "Can the release flavour reach the staging URL?", "supports"],
+                                                   ["sub", "", "ev_77d0e6a4", "Procedure Pseudo Code"]])
+        # the question opens in Still open, its row open and focused
+        self.page.evaluate("document.querySelector('#subjectPage .fd .links .link-q').click()")
+        self.until("document.querySelector('#subjectPage .fd').hidden && (() => { const q = document.querySelector('#pn-unknowns .uq-item[data-key=unk_1] .uq-q');"
+                   " return !!q && q.getAttribute('aria-expanded') === 'true' && q.closest('.uq-item').contains(document.activeElement); })()",
+                   "the question did not open in Still open")
+        self.page.evaluate("document.querySelector('#pn-unknowns .uq-item[data-key=unk_1] .uq-q').click()")
+        # a finding a contradicted question names; one no question names
+        self.open_finding(row("search_android_classes"), "Search Android Classes")
+        self.until("document.querySelectorAll('#subjectPage .fd .links .row').length >= 1", "its Bears on")
+        self.assertEqual(self.page.evaluate(box)[0][:2], ["q", "contradicted"])
+        self.open_finding(row("list_strings"), "List Strings")
+        self.until("/None of REA’s open questions names this finding yet/.test(document.querySelector('#subjectPage .fd .links').textContent)",
+                   "a finding no question names does not say so")
+        self.close_finding()
+        # with its engine closed, it says where the questions are
+        self.go(self.httpd.demo["older"])
+        self.until("document.querySelectorAll('#subjectPage .frow').length >= 3", "the older subject's findings")
+        self.open_finding(self.page.evaluate("document.querySelector('#pn-findings .frow').dataset.key"))
+        self.until("/start it to see the ones this finding bears on/.test(document.querySelector('#subjectPage .fd .links').textContent)",
+                   "with the engine closed, Bears on does not say the engine must run")
+        self.close_finding()
+
+    def test_38_the_bench_says_what_rea_has_to_work_with(self):
+        """The bench: REA and its version, lit while its engine runs for this subject; the backends this kind of subject
+        needs, on or off as REA was handed them; a debug session as an instrument of its own, with Status and Close; and
+        whether Claude may change state."""
+        app = self.httpd.demo["app"]
+        self.engine_running(app, unknowns=False)
+        bench = """(() => { const b = document.getElementById('bench'), rea = b.querySelector('.inst-rea'), perm = b.querySelector('.perm');
+          const words = (el) => [...el.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && !n.classList.contains('sr-only') && n.tagName !== 'BUTTON'))
+            .map((n) => n.textContent).join('').trim();
+          return { rea: [words(rea), ['on', 'off', 'busy'].find((k) => rea.classList.contains(k))],
+                   backends: [...b.querySelectorAll('.inst:not(.inst-rea):not(.inst-session)')].map((i) => [words(i), !i.classList.contains('off'), i.title.split(':')[0]]),
+                   sessions: [...b.querySelectorAll('.inst-session')].map((s) => [s.getAttribute('aria-label'), [...s.querySelectorAll('button')].map((x) => x.textContent.trim())]),
+                   perm: [words(perm), perm.classList.contains('warn')] }; })()"""
+        want = self.page.evaluate("""(() => { const list = RE.state.checks.backends;
+          return ['jadx', 'apktool', 'ghidra', 'java', 'adb', 'frida'].map((id) => list.find((b) => b.id === id)).filter(Boolean).map((b) => [b.label, !!b.in_use]); })()""")
+        version = self.page.evaluate("RE.state.checks.rea.version")
+        now = self.page.evaluate(bench)
+        self.assertEqual(now["rea"], [f"REA {version}", "on"])
+        self.assertEqual([[label, on] for _, on, label in now["backends"]], want, "the archive's backends, on or off as REA was handed them")
+        self.assertEqual(now["sessions"], [])
+        self.assertEqual(now["perm"], ["Claude can’t change state", False])
+        # Settings let Claude change state: the bench says so, in the warning's colour
+        perm = f"JSON.stringify(({bench}).perm)"
+        try:
+            self.page.evaluate("RE.post('/api/settings', { values: { claude_destructive: true } }).then(() => RE.refresh())")
+            self.until(f"{perm} === JSON.stringify(['Claude may change state', true])", "the bench does not say Claude may change state")
+        finally:
+            self.page.evaluate("RE.post('/api/settings', { values: { claude_destructive: false } }).then(() => RE.refresh())")
+        self.until(f"{perm} === JSON.stringify(['Claude can’t change state', false])", "the bench did not go back")
+        # a debug session: its own instrument, standing in for its backend, with Status and Close; Close asks, then it goes
+        self.page.evaluate(f"RE.runTool({json.dumps(app)}, 'start_frida_session', {{}}, {{ confirmed: true, source: 'tools' }}).then(() => RE.refresh())")
+        self.until("document.querySelectorAll('#bench .inst-session').length === 1", "the debug session is not on the bench", timeout=30)
+        now = self.page.evaluate(bench)
+        self.assertTrue(now["sessions"][0][0].startswith("Frida session "), now["sessions"])
+        self.assertEqual(now["sessions"][0][1], ["Status", "Close"])
+        self.assertNotIn("Frida", [label for _, _, label in now["backends"]], "Frida shows twice: as its session and as a backend")
+        self.page.evaluate("document.querySelector('#bench .inst-session [data-act=close]').click()")
+        self.until(OPEN_DIALOG, "Close asked nothing")
+        self.confirm_in_dialog("Close session")
+        self.until("document.querySelectorAll('#bench .inst-session').length === 0", "the closed session stayed on the bench", timeout=30)
+        self.assertEqual([[label, on] for _, on, label in self.page.evaluate(bench)["backends"]], want)
+        # a website: its browser, and Chrome; another subject's engine running, this one's REA is off
+        self.go(self.httpd.demo["website"])
+        self.until("document.querySelector('#bench .inst-rea') && /Browser/.test(document.getElementById('bench').textContent)", "the website's bench")
+        now = self.page.evaluate(bench)
+        self.assertEqual(now["rea"], [f"REA {version}", "off"])
+        self.assertEqual([name for name, *_ in now["backends"]], ["Browser", "Chrome"])
+
+    def test_39_each_tool_shows_how_far_it_reaches(self):
+        """Every tool in REA's catalogue marked as REA marks it: changes state (it asks first), may reach outside (a device,
+        a browser), or read-only, quietly, when it is neither."""
+        self.go("~tools")
+        self.until("document.querySelectorAll('#toolsPage .tl-tool').length > 0", "the Tools page lists no tools")
+        self.clear_search()
+        said = self.page.evaluate("""RE.catalog().then((cat) => {
+          const flag = (t, key, hint) => (typeof t[key] === 'boolean' ? t[key] : !!(t.annotations && t.annotations[hint]));
+          const WORDS = { write: 'changes state', world: 'may reach outside', read: 'read-only' };
+          const out = { tools: 0, kinds: {}, wrong: [] };
+          for (const c of cat.categories) for (const t of c.tools) {
+            const want = [];
+            if (flag(t, 'destructive', 'destructiveHint')) want.push('write');
+            if (flag(t, 'open_world', 'openWorldHint')) want.push('world');
+            if (!want.length && flag(t, 'read_only', 'readOnlyHint')) want.push('read');
+            const row = document.getElementById('tool-' + t.name);
+            if (!row) { out.wrong.push(t.name + ': no row'); continue; }
+            const marks = [...row.querySelectorAll('.tl-row-end .reach')];
+            const drawn = marks.map((m) => ['write', 'world', 'read'].find((k) => m.classList.contains(k)));
+            const words = marks.map((m) => m.textContent.trim());
+            if (drawn.join() !== want.join() || words.join() !== want.map((k) => WORDS[k]).join()) out.wrong.push(`${t.name}: ${drawn.join('+') || 'none'}, not ${want.join('+') || 'none'}`);
+            out.tools++;
+            for (const k of want) out.kinds[k] = (out.kinds[k] || 0) + 1;
+          }
+          out.legend = [...document.querySelectorAll('#toolsPage .reach-legend .reach')].map((m) => m.textContent.trim());
+          return out;
+        })""")
+        self.assertEqual(said["wrong"], [])
+        self.assertGreaterEqual(said["tools"], 20)
+        self.assertTrue(all(said["kinds"].get(k) for k in ("write", "world", "read")), said["kinds"])
+        self.assertEqual(said["legend"], ["read-only", "may reach outside: a device, a browser", "changes state: asks first"])
+
+    def test_40_words_read_at_aa_in_both_themes(self):
+        """Every word the page draws, in light and dark: a subject with a finding open and Claude's trail, a subject whose
+        engine is closed, Tools with a form open and its runs, Settings, and the subject's settings and New subject."""
+        was = self.page.evaluate("window.studioTheme.get()")
+        low, words = [], 0
+        app = self.httpd.demo["app"]
+
+        def look(where):
+            nonlocal words
+            self.page.pump(0.3)
+            self.page.evaluate(f"({SETTLE})()")
+            seen = self.page.evaluate(f"({AA})()")
+            words += seen["words"]
+            low.extend(f"{where}: {f}" for f in seen["found"])
+        self.size(1536, 830)
+        try:
+            for theme in ("light", "dark"):
+                self.page.evaluate(f"window.studioTheme.set({json.dumps(theme)})")
+                self.go(app)
+                self.until("document.querySelectorAll('#pn-findings .frow').length >= 5", "the subject's findings")
+                self.open_finding(self.page.evaluate("document.querySelector('#pn-findings .frow[data-tool=procedure_pseudo_code]').dataset.key"))
+                look(f"{theme} subject with a finding open")
+                self.close_finding()
+                look(f"{theme} subject")
+                self.go(self.httpd.demo["older"])
+                self.until("document.querySelectorAll('#pn-findings .frow').length >= 3", "the older subject's findings")
+                look(f"{theme} subject, engine closed")
+                self.go("~tools/search_strings")
+                self.until("document.querySelector('#tool-search_strings-body form')", "the search_strings form")
+                look(f"{theme} Tools")
+                self.go("~settings")
+                self.until("document.querySelector('#settingsPage .settings')", "Settings")
+                look(f"{theme} Settings")
+                self.go(app)
+                self.until("!document.getElementById('subjectPage').hidden", "the subject")
+                self.page.evaluate("document.getElementById('subjectSettings').click()")
+                self.until(OPEN_DIALOG, "the subject's settings")
+                look(f"{theme} subject settings")
+                self.escape()
+                self.until(f"!{OPEN_DIALOG}", "the subject's settings did not close")
+                self.go("~new")
+                self.until(OPEN_DIALOG, "New subject")
+                look(f"{theme} New subject")
+                self.escape()
+                self.until(f"!{OPEN_DIALOG}", "New subject did not close")
+        finally:
+            self.page.evaluate(f"window.studioTheme.set({json.dumps(was)})")
+            self.size(self.browser.width, self.browser.height)
+        self.assertEqual(low, [])
+        self.assertGreater(words, 1000, "too few words were read for the check to mean anything")
+
+    def tab_through(self, where, stops, problems):
+        """Tab `stops` times from where focus is: at every stop a ring shows, and what has focus shows, uncovered."""
+        names = []
+        for _ in range(stops):
+            self.page.key("Tab", "Tab", 9)
+            self.page.pump(0.05)
+            now = self.page.evaluate(f"({FOCUS_STOP})()")
+            names.append(now["name"])
+            if now["name"] != "body" and (not now["ring"] or not now["shows"] or now["covered"]):
+                problems.append(f"{where}: {now['name']} (ring {now['ring']}, shows {now['shows']}, under {now['covered'] or 'nothing'})")
+        return names
+
+    def test_41_focus_shows_at_every_stop(self):
+        """Tab through a subject (menu, head, bench, the case, Ask Claude), the Tools page (its long list and the runs held
+        at its foot), Settings and a dialog: every stop shows its ring, in view, under nothing."""
+        problems = []
+        self.size(1536, 830)
+        try:
+            self.go(self.httpd.demo["app"])
+            self.until("document.querySelectorAll('#pn-findings .frow').length >= 5", "the subject's findings")
+            # a note left by an earlier check has gone (a toast is a moment's news, not part of the page walked)
+            self.until("!document.querySelector('#toasts .toast')", "an earlier note stayed on", timeout=30)
+            self.page.evaluate("document.getElementById('newSubject').focus()")
+            stops = self.tab_through("subject", 140, problems)
+            self.assertGreater(len(set(stops)), 60, "too few stops on a subject's page")
+            self.go("~tools")
+            self.until("document.querySelectorAll('#toolsPage .tl-tool').length > 0 && !document.getElementById('tlRuns').hidden",
+                       "the Tools page and its runs")
+            self.clear_search()
+            self.page.evaluate("document.getElementById('tlSearch').focus()")
+            self.tab_through("Tools", 120, problems)
+            self.go("~settings")
+            self.until("document.querySelector('#settingsPage .settings')", "Settings")
+            self.page.evaluate("document.getElementById('openSettings').focus()")
+            self.tab_through("Settings", 100, problems)
+            self.go("~new")
+            self.until(OPEN_DIALOG, "New subject")
+            self.tab_through("New subject", 30, problems)
+            self.escape()
+            self.until(f"!{OPEN_DIALOG}", "New subject did not close")
+        finally:
+            self.size(self.browser.width, self.browser.height)
+        self.assertEqual(problems, [])
+
+    def test_42_no_holes_at_the_owners_widths(self):
+        """At 1356, 1536 and 1600 px, no grid of cards leaves a card's room empty in its last row: the case, an open
+        finding's provenance, Tools with a form open, Settings, a website subject, and the two dialogs."""
+        holes, grids = [], 0
+        app = self.httpd.demo["app"]
+
+        def look(where):
+            nonlocal grids
+            self.page.pump(0.4)
+            seen = self.page.evaluate(f"({HOLES})()")
+            grids += seen["grids"]
+            holes.extend(f"{where}: {f}" for f in seen["found"])
+        try:
+            for width, height in ((1356, 830), (1536, 830), (1600, 900)):
+                self.size(width, height)
+                self.go(app)
+                self.until("document.querySelectorAll('#pn-findings .frow').length >= 5", "the subject's findings")
+                self.close_finding()
+                look(f"{width} subject")
+                self.open_finding(self.page.evaluate("document.querySelector('#pn-findings .frow[data-tool=procedure_pseudo_code]').dataset.key"))
+                look(f"{width} subject with a finding open")
+                self.close_finding()
+                self.page.evaluate("document.getElementById('subjectSettings').click()")
+                self.until(OPEN_DIALOG, "the subject's settings")
+                look(f"{width} subject settings")
+                self.escape()
+                self.until(f"!{OPEN_DIALOG}", "the subject's settings did not close")
+                self.go(self.httpd.demo["website"])
+                self.until("document.querySelectorAll('#pn-findings .frow').length >= 1", "the website's findings")
+                look(f"{width} website")
+                self.go("~tools/search_strings")
+                self.until("document.querySelector('#tool-search_strings-body form')", "the search_strings form")
+                look(f"{width} Tools")
+                self.go("~settings")
+                self.until("document.querySelector('#settingsPage .settings')", "Settings")
+                look(f"{width} Settings")
+                self.go("~new")
+                self.until(OPEN_DIALOG, "New subject")
+                look(f"{width} New subject")
+                self.escape()
+                self.until(f"!{OPEN_DIALOG}", "New subject did not close")
+        finally:
+            self.size(self.browser.width, self.browser.height)
+        self.assertEqual(holes, [])
+        self.assertGreaterEqual(grids, 15, "too few grids of cards were looked at for the check to mean anything")
+
+    def test_43_the_type_scale_holds(self):
+        """14 px words, 24 px titles, 36 px buttons and fields (30 px small, 24 px extra small), nothing under 11 px or
+        over 24 px, as drawn at the owner's 1536 x 830: a subject with a finding open, Tools with a form, Settings, and
+        the two dialogs."""
+        off, titles = [], []
+
+        def look(where):
+            seen = self.page.evaluate(f"({TYPE_SCALE})()")
+            self.assertEqual(seen["body"], "14px", where)
+            titles.extend(seen["titles"])
+            off.extend(f"{where}: {f}" for f in seen["off"])
+        self.size(1536, 830)
+        try:
+            self.go(self.httpd.demo["app"])
+            self.until("document.querySelectorAll('#pn-findings .frow').length >= 5", "the subject's findings")
+            self.close_finding()
+            look("subject")
+            self.open_finding(self.page.evaluate("document.querySelector('#pn-findings .frow[data-tool=procedure_pseudo_code]').dataset.key"))
+            look("subject with a finding open")
+            self.close_finding()
+            self.page.evaluate("document.getElementById('subjectSettings').click()")
+            self.until(OPEN_DIALOG, "the subject's settings")
+            look("subject settings")
+            self.escape()
+            self.until(f"!{OPEN_DIALOG}", "the subject's settings did not close")
+            self.go("~tools/search_strings")
+            self.until("document.querySelector('#tool-search_strings-body form')", "the search_strings form")
+            look("Tools")
+            self.go("~settings")
+            self.until("document.querySelector('#settingsPage .settings')", "Settings")
+            look("Settings")
+            self.go("~new")
+            self.until(OPEN_DIALOG, "New subject")
+            look("New subject")
+            self.escape()
+            self.until(f"!{OPEN_DIALOG}", "New subject did not close")
+        finally:
+            self.size(self.browser.width, self.browser.height)
+        self.assertEqual(off, [])
+        self.assertTrue(titles and set(titles) == {"24px"}, titles)
+
+    # ---- the first start (last: it removes every subject) ----
+
+    def test_90_the_first_start_shows_the_kinds_a_paste_box_the_bench_and_what_leaves_the_pc(self):
+        """With no subject yet: the kinds as tiles, each opening New subject with its kind; a paste box that hands New
+        subject a path or an address; the bench as this PC has it (REA, Node, Claude, the backends); and what leaves the
+        PC. Its words at AA in both themes, its stickers in their tiles, no holes at the owner's widths."""
+        self.until("!(RE.state.job && RE.state.job.status === 'running')", "an earlier run did not end", timeout=60)
+        for slug in self.page.evaluate("RE.state.subjects.map((s) => s.slug)"):
+            reply = self.page.evaluate(f"RE.post('/api/remove', {{ slug: {json.dumps(slug)} }})")
+            self.assertNotIn("error", reply, reply)
+        self.page.evaluate("RE.refresh().then(() => { location.hash = ''; })")
+        self.until("!document.getElementById('emptyPage').hidden && document.querySelectorAll('#firstKinds button[data-kind]').length === 5",
+                   "the first start did not show")
+        self.assert_view_is_sound("first start")
+        kinds = self.page.evaluate("[...document.querySelectorAll('#firstKinds button[data-kind]')].map((b) => "
+                                   "[b.dataset.kind, b.querySelector('b').textContent, !!b.querySelector('.tile img.sticker')])")
+        self.assertEqual([k for k, *_ in kinds], ["executable", "archive", "artifact", "database", "website"])
+        self.assertTrue(all(label and sticker for _, label, sticker in kinds), kinds)
+        bench = self.page.evaluate("[document.querySelectorAll('#setupList li').length, RE.setupItems(RE.state.checks, RE.state.setup, "
+                                   "RE.state.catalog).filter((i) => i.id !== 'backends').length, "
+                                   "/^Backends · \\d+ of \\d+$/.test(document.querySelector('#benchBackends .lbl').textContent)]")
+        self.assertEqual(bench[0], bench[1], "the first start's bench is not the setup checklist")
+        self.assertTrue(bench[1] > 0 and bench[2], bench)
+        self.assertIn("Anthropic", self.page.evaluate("document.querySelector('#emptyPage .honest').textContent"))
+        # a kind's tile: New subject with that kind chosen
+        self.page.evaluate("document.querySelector('#firstKinds button[data-kind=archive]').click()")
+        self.until(f"{OPEN_DIALOG} && {OPEN_DIALOG}.querySelector('.kind-radio:checked').value === 'archive'",
+                   "the archive's tile did not choose its kind")
+        self.escape()
+        self.until(f"!{OPEN_DIALOG}", "New subject did not close")
+        # the paste box: a path, or a website's address
+        for text, check in (("D:\\builds\\pocket-ledger-1.5.0-beta.apk", "document.getElementById('ns-path').value === TEXT"),
+                            ("https://docs.example.com", "document.getElementById('ns-url').value === TEXT && "
+                                                         f"{OPEN_DIALOG}.querySelector('.kind-radio:checked').value === 'website'")):
+            self.page.evaluate(f"{{ const p = document.getElementById('firstPath'); p.value = {json.dumps(text)};"
+                               " document.getElementById('emptyNew').click(); }")
+            self.until(f"{OPEN_DIALOG} && " + check.replace("TEXT", json.dumps(text)), f"the paste box did not hand New subject {text}")
+            self.escape()
+            self.until(f"!{OPEN_DIALOG}", "New subject did not close")
+        # its look: words at AA in both themes, stickers in their tiles, no holes
+        was = self.page.evaluate("window.studioTheme.get()")
+        found = []
+        try:
+            for width, height in ((1356, 830), (1536, 830), (1600, 900)):
+                self.size(width, height)
+                self.page.pump(0.4)
+                found += [f"{width}: {f}" for f in self.page.evaluate(f"({HOLES})()")["found"]]
+                found += [f"{width}: {f}" for f in self.page.evaluate(f"({TILES})()")["found"]]
+                for theme in ("light", "dark"):
+                    self.page.evaluate(f"window.studioTheme.set({json.dumps(theme)})")
+                    self.page.pump(0.3)
+                    found += [f"{width} {theme}: {f}" for f in self.page.evaluate(f"({AA})()")["found"]]
+        finally:
+            self.page.evaluate(f"window.studioTheme.set({json.dumps(was)})")
+            self.size(self.browser.width, self.browser.height)
+        self.assertEqual(found, [])
 
     def test_99_no_errors_along_the_way(self):
         self.assert_no_page_errors("while using the page")

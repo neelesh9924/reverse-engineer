@@ -5,6 +5,7 @@ helpers that turn an MCP result into a finding."""
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -235,6 +236,25 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.client.brief(self.slug)["engine"]["state"], "stopped")
         _, reply = self.client.post("/api/subject/close", {"slug": self.slug, "what": "everything"})
         self.assertIn("error", reply)
+
+    def test_the_brief_says_which_engine_run_is_current_and_when_it_started(self):
+        """The subject's head says how long its engine has run, and a finding from another run is labelled as earlier: the
+        brief's engine carries its session and when it started (seconds since the epoch) while it runs, neither once it
+        stops, and a new run is a new session."""
+        stopped = self.client.brief(self.slug)["engine"]
+        self.assertEqual((stopped["state"], stopped["session"], stopped["since"]), ("stopped", "", 0))
+        before = time.time()
+        self.client.post("/api/subject/open", {"slug": self.slug})
+        running = self.client.brief(self.slug)["engine"]
+        self.assertEqual(running["state"], "running")
+        self.assertTrue(running["session"])
+        self.assertLessEqual(before - 1, running["since"])
+        self.assertLessEqual(running["since"], time.time())
+        self.assertEqual(self.run_tool("binary_overview")["entry"]["session"], running["session"])
+        self.client.post("/api/subject/close", {"slug": self.slug, "what": "engine"})
+        self.assertEqual(self.client.brief(self.slug)["engine"]["since"], 0)
+        self.client.post("/api/subject/open", {"slug": self.slug})
+        self.assertNotEqual(self.client.brief(self.slug)["engine"]["session"], running["session"])
 
     def test_findings_name_their_engine_session(self):
         first = self.run_tool("binary_overview")["entry"]["session"]

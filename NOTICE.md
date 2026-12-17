@@ -25,14 +25,22 @@ Claude and Claude Code are products of Anthropic. "Claude" and "Anthropic" are t
 Anthropic, PBC. The studio runs the Claude Code program you install and sign in to yourself;
 your use of Claude is governed by your agreement with Anthropic.
 
+## Plus Jakarta Sans
+
+The page's face, for every word, served from `static/fonts/`: Plus Jakarta Sans
+(<https://github.com/tokotype/PlusJakartaSans>, Copyright 2020 The Plus Jakarta Sans Project
+Authors), under the SIL Open Font License, Version 1.1, whose full text is beside the font:
+`static/fonts/plus-jakarta-sans-OFL.txt`.
+
 ## Bricolage Grotesque and Caveat
 
-The page's display face and its hand, served from `static/fonts/` (the look this studio shares
-with its sibling studios, `static/brand.css`): Bricolage Grotesque
-(<https://github.com/ateliertriay/bricolage>, Copyright 2022 The Bricolage Grotesque Project
-Authors) and Caveat (<https://github.com/googlefonts/caveat>, Copyright 2014 The Caveat Project
-Authors), each under the SIL Open Font License, Version 1.1, whose full text is beside each
-font: `static/fonts/bricolage-grotesque-OFL.txt` and `static/fonts/caveat-OFL.txt`.
+The display face and the hand of the look this studio shares with its sibling studios
+(`static/brand.css`, kept here as the studios' one copy but no longer loaded by this page),
+served from `static/fonts/`: Bricolage Grotesque (<https://github.com/ateliertriay/bricolage>,
+Copyright 2022 The Bricolage Grotesque Project Authors) and Caveat
+(<https://github.com/googlefonts/caveat>, Copyright 2014 The Caveat Project Authors), each under
+the SIL Open Font License, Version 1.1, whose full text is beside each font:
+`static/fonts/bricolage-grotesque-OFL.txt` and `static/fonts/caveat-OFL.txt`.
 
 ## No affiliation
 

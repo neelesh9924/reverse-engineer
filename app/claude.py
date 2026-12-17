@@ -252,6 +252,15 @@ def describe_tool(name, args):
     return f"Using {name}", ""
 
 
+def rea_call(name, args):
+    """{"tool", "arguments"} for a call to one of REA's tools through /mcp, as Claude sent it; None for any
+    other tool. The page matches it to the finding the call recorded (by tool, arguments and time)."""
+    prefix = f"mcp__{MCP_SERVER}__"
+    if not isinstance(name, str) or not name.startswith(prefix):
+        return None
+    return {"tool": name[len(prefix):], "arguments": args if isinstance(args, dict) else {}}
+
+
 def build_command(req, mcp_config, base):
     # Rules with paths go in the settings JSON, where a space or comma in a path cannot split them.
     settings = dict(SETTINGS)
@@ -388,7 +397,8 @@ class ClaudeRunner:
                         if not isinstance(block, dict):
                             continue
                         if block.get("type") == "tool_use":
-                            emit("tool", *describe_tool(str(block.get("name", "")), block.get("input")))
+                            name = str(block.get("name", ""))
+                            emit("tool", *describe_tool(name, block.get("input")), rea_call(name, block.get("input")))
                         elif block.get("type") == "text" and str(block.get("text", "")).strip():
                             emit("say", str(block["text"]).strip(), "")
 

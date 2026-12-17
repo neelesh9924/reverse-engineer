@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer">
   <title>Reverse Engineer</title>
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+  <link rel="preload" href="/static/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <script src="/static/theme.js"></script>
-  <link rel="stylesheet" href="/static/brand.css">
   <link rel="stylesheet" href="/static/app.css">
   <link rel="stylesheet" href="/static/css/render.css">
   <link rel="stylesheet" href="/static/css/tools.css">
@@ -23,88 +23,109 @@
     <nav class="sidebar" id="sidebar" aria-label="Studio">
       <div class="brand">
         <img class="logo" src="/static/icon.svg" width="30" height="30" alt="">
-        <span class="brand-text"><span>Reverse Engineer</span><small>REA and Claude, on your PC</small></span>
+        <span class="brand-text"><b>Reverse Engineer</b><small>REA and Claude, on your PC</small></span>
       </div>
-      <button id="newSubject" class="btn soft wide" type="button" aria-keyshortcuts="Alt+N"><span>New subject</span></button>
+      <button id="newSubject" class="nav-item new-item" type="button" aria-keyshortcuts="Alt+N"
+              title="New subject (Alt+N)"><span class="nav-text"><span class="name">New subject</span></span></button>
       <button id="openPalette" class="search-btn" type="button" aria-keyshortcuts="Control+K"
-              aria-label="Search subjects, pages, tools and actions (Ctrl+K)"><span>Search or jump to…</span><kbd>Ctrl K</kbd></button>
+              aria-label="Search subjects, pages, tools and actions (Ctrl+K)" title="Search or jump to (Ctrl+K)"><span>Search or jump to…</span><kbd>Ctrl K</kbd></button>
 
       <h2 class="side-label" id="subjectsLabel">Subjects</h2>
       <ul id="list" class="nav" aria-labelledby="subjectsLabel"></ul>
-      <p id="listEmpty" class="nav-empty" hidden>None yet. Add one with New subject.</p>
+      <p id="listEmpty" class="nav-empty" hidden>None yet. Each thing you take apart is listed here.</p>
 
-      <div class="side-links">
-        <button id="openTools" class="nav-item" type="button"><span class="nav-text"><span class="name">Tools</span></span></button>
-        <button id="openSettings" class="nav-item" type="button"><span class="nav-text"><span class="name">Settings</span></span></button>
-        <button id="shortcutsBtn" class="btn ghost small square" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"></button>
-        <button id="themeBtn" class="btn ghost small square" type="button" aria-label="Switch to dark theme" title="Switch to dark theme"></button>
+      <div class="side-foot">
+        <button id="openTools" class="nav-item" type="button" title="Tools"><span class="nav-text"><span class="name">Tools</span></span></button>
+        <button id="shortcutsBtn" class="icon-btn" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"></button>
+        <button id="themeBtn" class="icon-btn" type="button" aria-label="Switch to dark theme" title="Switch to dark theme"></button>
+        <button id="openSettings" class="nav-item wide" type="button" title="Settings"><span class="nav-text"><span class="name">Settings</span></span></button>
+        <button id="setupFoot" class="side-alert" type="button" hidden><span>Setup isn’t finished. Open Settings.</span></button>
+        <p id="sideNote" class="leaves">
+          <span>REA runs on this PC. Asking Claude sends your question, the results it reads and the files it opens to Anthropic.</span>
+        </p>
       </div>
-      <button id="setupFoot" class="side-alert" type="button" hidden><span>Setup isn’t finished. Open Settings.</span></button>
-      <p id="sideNote" class="side-foot">
-        <span>REA runs on this PC. Asking Claude sends your question, the tool results it reads and the files it opens to Anthropic.</span>
-      </p>
     </nav>
 
     <main id="main" class="main view-turn" tabindex="-1">
-      <header id="top" class="topbar flood edged" hidden>
-        <div id="topArt" class="top-art" aria-hidden="true"></div>
-        <div class="titles">
-          <span id="titleMark" class="title-mark" aria-hidden="true"></span>
-          <div class="title-text">
+      <div class="stage" id="stage">
+        <header id="top" class="head" hidden>
+          <span id="titleMark" class="tile head-tile" aria-hidden="true"></span>
+          <div class="t1">
             <h1 id="title" tabindex="-1"></h1>
-            <div id="status" class="status"></div>
+            <span id="titleChip" class="chip" hidden></span>
           </div>
-        </div>
-        <div class="top-actions">
-          <button id="engineBtn" class="btn small" type="button" hidden><span>Start engine</span></button>
-          <button id="subjectSettings" class="btn ghost square" type="button" hidden
-                  aria-label="Subject settings: rename or remove" title="Subject settings: rename or remove"></button>
-          <button id="showAssist" class="btn" type="button" hidden aria-controls="assist" aria-expanded="false"><span>Ask Claude</span></button>
-        </div>
-      </header>
-
-      <div id="setupBanner" class="banner" role="region" aria-label="Setup" hidden></div>
-
-      <section id="subjectPage" class="content" aria-labelledby="title" hidden>
-        <div id="panels" class="panels"></div>
-      </section>
-
-      <section id="emptyPage" class="page empty-page" aria-labelledby="emptyTitle" hidden>
-        <div class="welcome">
-          <div class="welcome-top flood edged">
-          <div id="emptyMark" class="empty-mark" aria-hidden="true"></div>
-          <h1 id="emptyTitle" tabindex="-1">Take software apart, down to the evidence</h1>
-          <p class="welcome-lede">Point REA at something on this PC (a program, an app bundle, an APK, a capture) or at a website,
-            then work through it with Claude. Every result is kept as a finding with its evidence and its limits.</p>
-          <button id="emptyNew" class="btn primary large" type="button" aria-keyshortcuts="Alt+N"><span>New subject</span></button>
+          <div class="acts top-actions">
+            <div id="topSlot" class="top-slot" hidden></div>
+            <button id="engineBtn" class="btn" type="button" hidden><span>Start engine</span></button>
+            <button id="subjectSettings" class="btn square" type="button" hidden
+                    aria-label="Subject settings: its name, REA’s analysis settings, remove" title="Subject settings: its name, REA’s analysis settings, remove"></button>
+            <button id="showAssist" class="btn" type="button" hidden aria-controls="assist" aria-expanded="false"><span>Ask Claude</span></button>
           </div>
-          <section class="setup" aria-labelledby="setupTitle">
-            <h2 id="setupTitle">Before you start</h2>
-            <ul id="setupList" class="setup-list"></ul>
-          </section>
-          <p class="welcome-note">REA runs on this PC. Ask Claude uses Claude Code with your own sign-in: your questions, the
-            tool results Claude reads, and any file it opens in the subject’s work folder or the folder that holds the target
-            are sent to Anthropic, so keep a target in a folder of its own. A website subject loads that site in a browser the
-            studio controls.</p>
-        </div>
-      </section>
+          <div id="status" class="t2 status"></div>
+        </header>
 
-      <section id="toolsPage" class="page" aria-labelledby="title" hidden></section>
-      <section id="settingsPage" class="page" aria-labelledby="title" hidden></section>
+        <div id="bench" class="bench" role="region" aria-label="The bench: what REA has to work with" hidden></div>
+        <div id="setupBanner" class="banner" role="region" aria-label="Setup" hidden></div>
+
+        <section id="subjectPage" class="content" aria-labelledby="title" hidden>
+          <div id="panels" class="panels"></div>
+        </section>
+
+        <section id="emptyPage" class="page first-page" aria-labelledby="emptyTitle" hidden>
+          <div class="first">
+            <div class="first-top">
+              <div id="emptyMark" class="first-art" aria-hidden="true"></div>
+              <div>
+                <h1 id="emptyTitle" tabindex="-1">Take software apart, down to the evidence</h1>
+                <p>Point REA at something of yours on this PC, or at a website you may observe, then work through it with
+                  Claude. Every result is kept as a finding, with how sure it is and its limits.</p>
+              </div>
+            </div>
+            <ul id="firstKinds" class="kinds" aria-label="What you can take apart"></ul>
+            <form id="firstDrop" class="drop" novalidate>
+              <span id="dropMark" class="drop-mark" aria-hidden="true"></span>
+              <label class="sr-only" for="firstPath">A path on this PC, or a website’s address</label>
+              <input id="firstPath" class="input" type="text" autocomplete="off" spellcheck="false" aria-describedby="firstPathHint"
+                     placeholder="Paste a path or a link: the kind and the name are guessed from it">
+              <button id="emptyNew" class="btn primary" type="submit" aria-keyshortcuts="Alt+N"><span>New subject</span></button>
+              <p id="firstPathHint" class="sr-only">The New subject dialog opens with it filled in, its kind and name guessed.</p>
+            </form>
+            <section class="bench-big" aria-labelledby="setupTitle">
+              <div class="bh">
+                <span id="benchMark" class="tile" aria-hidden="true"></span>
+                <div class="grow"><h2 id="setupTitle">The bench</h2><p id="benchSaid">What this PC has for REA, checked just now.</p></div>
+                <button id="benchCheck" class="btn sm" type="button">Check again</button>
+              </div>
+              <ul id="setupList" class="insts"></ul>
+              <div id="benchBackends" class="backends-row"></div>
+            </section>
+            <div class="honest">
+              <span id="honestMark" aria-hidden="true"></span>
+              <p><b>What leaves this PC.</b> REA runs here, against the file where it lives, and never copies or changes it.
+                Asking Claude sends your question, the results it reads and the files it opens (in the subject’s work folder
+                and the folder that holds the target) to Anthropic, so keep a target in a folder of its own. A website subject
+                loads that site in a browser the studio controls.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="toolsPage" class="page" aria-labelledby="title" hidden></section>
+        <section id="settingsPage" class="page" aria-labelledby="title" hidden></section>
+      </div>
     </main>
 
     <aside class="assist" id="assist" aria-labelledby="assistTitle">
       <div id="assistResize" class="assist-resize" role="separator" tabindex="0" aria-orientation="vertical"
            aria-controls="assist" aria-label="Resize the Ask Claude panel" title="Drag, or use the arrow keys, to resize"></div>
       <header class="assist-head">
-        <span id="assistMark" class="assist-mark" aria-hidden="true"></span>
+        <span id="assistMark" class="tile" aria-hidden="true"></span>
         <div class="assist-heading">
           <h2 id="assistTitle" class="assist-title">Ask Claude</h2>
           <div id="assistContext" class="assist-context"></div>
         </div>
-        <button id="assistClear" class="btn ghost small square" type="button" aria-label="Clear this conversation"
+        <button id="assistClear" class="icon-btn" type="button" aria-label="Clear this conversation"
                 title="Clear this conversation. Findings are kept."></button>
-        <button id="hideAssist" class="btn ghost small square" type="button" aria-label="Hide the Ask Claude panel"
+        <button id="hideAssist" class="icon-btn" type="button" aria-label="Hide the Ask Claude panel"
                 title="Hide this panel" aria-controls="assist" aria-expanded="true"></button>
       </header>
       <div class="assist-thread" id="thread">
@@ -117,11 +138,11 @@
           <label class="sr-only" for="askText">Ask Claude about this subject</label>
           <textarea id="askText" rows="1" aria-describedby="askHint askKeys" aria-keyshortcuts="Control+/"></textarea>
           <div class="composer-foot">
-            <button id="attachBtn" class="btn ghost small square" type="button" aria-label="Attach files" hidden></button>
-            <button id="workflowBtn" class="btn ghost small" type="button" hidden title="Start one of REA’s step-by-step workflows"><span>Workflows</span></button>
+            <button id="attachBtn" class="icon-btn" type="button" aria-label="Attach files" hidden></button>
+            <button id="workflowBtn" class="btn ghost sm" type="button" hidden title="Start one of REA’s step-by-step workflows"><span>Workflows</span></button>
             <span class="grow"></span>
-            <button id="stopBtn" class="btn small danger" type="button" hidden><span>Stop</span></button>
-            <button id="sendBtn" class="btn primary small square" type="submit" aria-label="Send" title="Send (Enter)"></button>
+            <button id="stopBtn" class="btn sm stop" type="button" hidden><span>Stop</span></button>
+            <button id="sendBtn" class="send" type="submit" aria-label="Send" title="Send (Enter)"></button>
           </div>
         </div>
         <p id="askHint" class="assist-hint"></p>

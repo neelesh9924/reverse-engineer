@@ -2,6 +2,7 @@
 findings, with the real server, assistant, proxy and engine. Only Claude and the REA binary are
 stand-ins. Also: what Claude is allowed to do, where it runs, and what its prompt says."""
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -65,6 +66,26 @@ class RunTest(unittest.TestCase):
         self.assertIn("2 steps", answer["meta"])
         self.assertTrue(any("Binary Overview" in step["text"] for step in answer["steps"]), answer["steps"])
         self.assertEqual(narration["run"], answer["run"], "messages of one run share its run id")
+
+    def test_each_rea_call_of_a_run_keeps_its_tool_and_arguments(self):
+        """What Claude ran: a step for a call to one of REA's tools keeps the tool's name and the arguments Claude gave
+        it, and when (date and time), so the page can find the finding that call recorded; a step that is not a REA call
+        keeps neither; arguments too long to keep are left out, so that step is never matched."""
+        calls = [{"detail": "summary"}, {"address": "0x401000", "length": 16}]
+        self.ask(FAKE_CLAUDE_TOOL="list_strings,read_bytes", FAKE_CLAUDE_ARGS=json.dumps(calls))
+        steps = self.thread()[-1]["steps"]
+        rea = [s for s in steps if "tool" in s]
+        self.assertEqual([(s["tool"], s["arguments"]) for s in rea], [("list_strings", calls[0]), ("read_bytes", calls[1])])
+        self.assertTrue(all(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", s["at"]) for s in steps), steps)
+        self.assertTrue(any("tool" not in s for s in steps), "the run's own lines (Starting Claude) are kept as they were")
+        found = {f["tool"]: f for f in self.findings()}
+        for step in rea:   # the finding each call recorded has the same tool and arguments, at or after the step
+            self.assertEqual(found[step["tool"]]["arguments"], step["arguments"])
+            self.assertGreaterEqual(found[step["tool"]]["at"], step["at"])
+        # a call whose arguments are too long to keep
+        self.ask(FAKE_CLAUDE_TOOL="list_strings", FAKE_CLAUDE_ARGS=json.dumps({"detail": "summary", "note": "x" * 5000}))
+        long = [s for s in self.thread()[-1]["steps"] if "tool" in s]
+        self.assertEqual([(s["tool"], s["arguments"]) for s in long], [("list_strings", None)])
 
     def test_thread_revision_moves_with_the_conversation(self):
         before = self.client.brief(self.slug)["thread_rev"]

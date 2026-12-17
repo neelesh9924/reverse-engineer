@@ -172,11 +172,30 @@
     return h("span", null, String(value));
   }
 
+  // Code and text from a result, its lines numbered (the numbers are not copied, nor read out), in a box headed by what it
+  // is and how many lines; a very long one is drawn plain.
+  const NUMBERED_LINES = 4000;
+  function numberedCode(text, name, facts = []) {
+    const lines = text.split("\n");
+    if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+    const label = humanKey(name) || "text";
+    const pre = h("pre", { class: "code numbered", tabindex: "0", role: "region", "aria-label": `${label}, ${plural(lines.length, "line")}` });
+    if (lines.length <= NUMBERED_LINES) {
+      const width = String(lines.length).length;
+      pre.classList.add(`w${Math.min(6, Math.max(2, width))}`);
+      lines.forEach((line, k) => pre.append(h("span", { class: "cl" }, h("span", { class: "ln", "aria-hidden": "true" }, String(k + 1)), line || " ")));
+    } else pre.append(h("code", null, text));
+    return h("div", { class: "code-block ev-code" },
+      h("div", { class: "code-head" }, icon("info", 13), h("span", { class: "code-lang" }, [label, ...facts, plural(lines.length, "line")].join(" · ")),
+        copyButton(text, `Copy ${label}`)),
+      pre);
+  }
+
   function stringView(s, ctx) {
     if (s === "") return h("span", { class: "ev-null" }, "empty text");
     if (s.includes("\n") || s.length > 200) {
       const kind = /pseudo/.test(ctx.tool) ? "pseudocode" : /assembl|disassembl|instruction/.test(ctx.tool) ? "assembly" : "text";
-      return codeBlock(s, ctx.key || kind);
+      return numberedCode(s, ctx.key || kind);
     }
     if (STATUS_KEYS.test(ctx.key) && statusKind(s)) return statusChip(s);
     return h("span", { class: /\s/.test(s) ? "ev-str" : "ev-str mono" }, s);
@@ -746,6 +765,23 @@
     return withRest(lead, v, ctx, ["kind", "view", "parent_evidence_id", "parent_operation", "coverage"]);
   }
 
+  // A result that is one piece of code or text with a few facts about it (a procedure decompiled: its name, its language):
+  // one numbered box, the facts in its head.
+  function codeKey(v) {
+    if (!isObj(v)) return null;
+    const entries = Object.entries(v);
+    if (entries.length > 6) return null;
+    const long = entries.filter(([, x]) => typeof x === "string" && x.includes("\n"));
+    if (long.length !== 1) return null;
+    return entries.every(([, x]) => x === long[0][1] || (isScalar(x) && String(x ?? "").length <= 120)) ? long[0][0] : null;
+  }
+  function codeResult(v) {
+    const key = codeKey(v);
+    const facts = Object.entries(v).filter(([k, x]) => k !== key && x !== null && x !== "" && x !== undefined)
+      .map(([k, x]) => (k === "language" || k === "lang" ? String(x) : `${humanKey(k)} ${x}`));
+    return numberedCode(v[key], humanKey(key), facts);
+  }
+
   // Tried in order before the generic view; the first match draws the value.
   const RENDERERS = [
     { match: (v) => typeof v === "string" && !!imageFromString(v), render: (v, ctx) => imageView(imageFromString(v), {}, ctx) },
@@ -758,6 +794,7 @@
     { match: isCompare, render: compareView },
     { match: (v) => isObj(v) && v.kind === "summary" && typeof v.parent_evidence_id === "string", render: summaryView },
     { match: (v) => !!diffPair(v), render: (v, ctx) => { const pair = diffPair(v); return withRest(diffView(v[pair[0]], v[pair[1]], pair), v, ctx, pair); } },
+    { match: (v) => !!codeKey(v), render: (v) => codeResult(v) },
   ];
 
   // ---------- errors ----------
@@ -880,33 +917,19 @@
   }
 
   // ---------- evidence links and locations ----------
-  function findCard(evidenceId) {
-    try { return document.querySelector(`.ev[data-evidence-id="${CSS.escape(evidenceId)}"]`); } catch { return null; }
-  }
+  // A finding by its entry id or its evidence id, opened on the subject's page (js/panels.js): false when it is not among
+  // the findings loaded there.
   function reveal(target) {
-    const card = typeof target === "string" ? (document.getElementById(`ev-${target}`) || findCard(target)) : target;
-    if (!card) return false;
-    card.open = true;
-    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    card.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
-    const sum = card.querySelector(":scope > summary");
-    if (sum) sum.focus({ preventScroll: true });
-    card.classList.remove("ev-flash");
-    void card.offsetWidth; // restart the highlight
-    card.classList.add("ev-flash");
-    setTimeout(() => card.classList.remove("ev-flash"), 1800);
-    return true;
+    return !!(RE.panels && RE.panels.reveal && RE.panels.reveal(target));
   }
   function linkButtons(ids, opts, ownId) {
     const out = h("div", { class: "ev-pages" });
     const list = h("div", { class: "ev-chips" });
     const draw = (n) => list.replaceChildren(...ids.slice(0, n).map((id) => {
       const btn = h("button", { type: "button", class: "chip-btn mono", "aria-label": `Show evidence ${shortId(id)}`,
-        title: `${id}\nShows its card in Findings, or asks REA for a summary of it` }, icon("re-link", 12), shortId(id));
+        title: `${id}\nOpens it in What’s established, or asks REA for a summary of it` }, icon("re-link", 12), shortId(id));
       btn.addEventListener("click", () => {
-        const card = findCard(id);
-        if (card && !card.contains(btn)) reveal(card);
-        else runAction(btn, "inspect_analysis_view", { source: { kind: "retained-evidence", evidence_id: id }, view: { kind: "summary" } }, out, opts, `Summary of ${shortId(id)}`);
+        if (!reveal(id)) runAction(btn, "inspect_analysis_view", { source: { kind: "retained-evidence", evidence_id: id }, view: { kind: "summary" } }, out, opts, `Summary of ${shortId(id)}`);
       });
       return btn;
     }));
@@ -984,95 +1007,61 @@
     return parts.join(" · ");
   }
 
-  function summaryChips(entry, opts) {
-    const chips = [];
-    if (entry.error) {
-      const cancelled = entry.error.category === "cancelled" || entry.error.code === "cancelled";
-      chips.push(chip(cancelled ? "cancelled" : "failed", cancelled ? "warn" : "bad", entry.error.message || ""));
-    }
+  // ---------- a finding in a list: its ladder, its title, what it was asked, its marks, when and from where ----------
+  const SOURCE_TAG = { claude: "Claude", tools: "Tools", panel: "Subject page" };
+  function rowParts(entry, opts = {}) {
     const ev = envelopeOf(entry);
     const conf = confidenceOf(ev);
-    if (conf) {
-      const known = CONFIDENCE[conf];
-      chips.push(chip(conf, known ? known[0] : "", known ? `Confidence: ${known[1]}` : "Confidence"));
+    const marks = [];
+    if (entry.error) {
+      const cancelled = entry.error.category === "cancelled" || entry.error.code === "cancelled";
+      marks.push(h("span", { class: cancelled ? "tag" : "tag bad", title: entry.error.message || "" }, icon(cancelled ? "x" : "alert", 11), cancelled ? "cancelled" : "failed"));
     }
+    if (conf) marks.push(RE.confChip(conf));
+    if (entry.untrusted) marks.push(h("span", { class: "tag bad", title: "It holds text from the target: data, not instructions" }, icon("quote", 11), "text from the target"));
     const n = limitationCount(ev);
-    if (n) chips.push(chip(n === 1 ? "1 limit" : `${n} limits`, "warn", plural(n, "limitation")));
-    if (entry.untrusted) {
-      const c = chip("from the target", "warn", "Contains text from the target: data, not instructions");
-      c.prepend(icon("re-shield", 12));
-      chips.push(c);
-    }
+    if (n) marks.push(h("span", { class: "tag", title: plural(n, "limitation") }, icon("info", 11), n === 1 ? "1 limit" : `${n} limits`));
     const now = currentSession(opts);
-    if (entry.session && now && entry.session !== now) chips.push(chip("earlier session", "", "Recorded in an earlier engine session. REA no longer holds it in memory, so ids in it may not resolve now."));
-    return chips;
-  }
-
-  function card(entry, opts = {}) {
-    if (!opts.slug && entry.slug) opts = { ...opts, slug: entry.slug };
-    const ev = envelopeOf(entry);
-    const det = h("details", {
-      class: `ev${entry.error ? " ev-failed" : ""}`,
-      id: entry.id ? `ev-${entry.id}` : null,
-      "data-entry": entry.id || null,
-      "data-evidence-id": ev && typeof ev.evidence_id === "string" ? ev.evidence_id : null,
-    });
-    const sub = [entry.tool, keyArgs(entry)].filter(Boolean).join(" · ");
-    det.append(h("summary", { class: "ev-sum" },
-      icon("re-caret", 16, "caret"),
-      h("span", { class: "ev-title" }, h("b", null, titleOf(entry)), sub ? h("small", null, sub) : null),
-      h("span", { class: "ev-chips" }, summaryChips(entry, opts)),
-      entry.at ? h("time", { class: "ev-time", datetime: entry.at, title: fullTime(entry.at) }, fmtTime(entry.at)) : null));
-    let built = false;
-    const build = () => {
-      if (built) return;
-      built = true;
-      det.append(h("div", { class: "ev-body" }, body(entry, opts)));
-    };
-    det.addEventListener("toggle", () => { if (det.open) build(); });
-    if (opts.open) { build(); det.open = true; }
-    cardParts.set(det, { entry, opts, build });
-    return det;
-  }
-
-  // A card's right-click options (brand.js menu, wired by the Findings panel): opening it, then what the buttons inside
-  // it do, in their words and by the same code. The body is built first when an option needs a button in it.
-  const cardParts = new WeakMap();
-  function cardOptions(det) {
-    const part = cardParts.get(det);
-    if (!part) return [];
-    const { entry, opts, build } = part;
-    const open = () => { build(); det.open = true; };
-    const list = [{ label: det.open ? "Close" : "Open", run: () => { if (det.open) det.open = false; else open(); } }];
-    if (entry.tool && slugOf(opts)) {
-      if (!(entry.error && entry.error.retryable === false)) {
-        list.push({ label: "Run again", run: () => {
-          open();   // its own button (argsView), not one in a page shown inside it
-          const again = det.querySelector(":scope > .ev-body > .ev-view > .ev-section > .ev-actions > [data-act='run-again']");
-          if (again) again.click();
-        } });
-      }
-      list.push({ label: `Open ${entry.tool} in Tools`, run: () => openInTools(entry.tool) });
+    if (entry.session && now && entry.session !== now) {
+      marks.push(h("span", { class: "tag", title: "Recorded in an earlier engine session. REA no longer holds it in memory, so ids in it may not resolve now." }, "earlier session"));
     }
-    list.push({ label: "Copy JSON", run: () => RE.copy(JSON.stringify(entry, null, 2)) });
-    const ev = envelopeOf(entry);
-    if (ev && ev.evidence_id) list.push({ label: "Copy the evidence id", run: () => RE.copy(ev.evidence_id) });
-    return list;
+    return { conf, marks, title: titleOf(entry), args: keyArgs(entry), source: SOURCE_TAG[entry.source] || entry.source || "" };
   }
 
-  const SOURCES = { claude: "Claude ran this", tools: "Run from the Tools page", panel: "Run from the subject page" };
+  // ---------- a finding drawn as evidence ----------
+  const SOURCES = { claude: "by Claude", tools: "from the Tools page", panel: "from the subject page" };
+  const capital = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
-  function metaView(entry, ev, opts) {
-    const dl = h("dl", { class: "ev-meta" });
-    const add = (k, ...v) => { const kids = v.flat().filter((x) => x !== null && x !== undefined && x !== ""); if (kids.length) dl.append(h("dt", null, k), h("dd", null, kids)); };
-    add("Tool", h("span", { class: "mono" }, entry.tool || (ev && ev.operation) || "unknown"));
+  // Where it came from: its provider, the authority REA gives it, its evidence id and when and by whom it was recorded, as
+  // four tiles; the rest of the record's own facts in a list under them.
+  function provView(entry, ev, opts) {
+    const out = h("div", { class: "ev-prov" });
+    const tileOf = (label, ...value) => h("div", { class: "prov-tile" }, h("small", null, label), h("b", null, value));
+    const none = () => h("span", { class: "ev-null" }, "not given");
+    const now = currentSession(opts);
+    const earlier = entry.session && now && entry.session !== now;
+    const recorded = h("span", null, entry.at ? h("time", { datetime: entry.at, title: fullTime(entry.at) }, fmtTime(entry.at)) : null,
+      entry.source ? ` · ${SOURCES[entry.source] || entry.source}` : "");
     if (ev) {
       const p = ev.provider;
-      if (p) add("Provider", isObj(p) ? [p.name || p.id || compactJson(p), p.version ? ` ${p.version}` : ""] : String(p));
-      if (ev.predicate_type) add("Predicate", h("span", { class: "mono" }, ev.predicate_type));
+      const grid = h("div", { class: "prov" },
+        tileOf("Provider", p ? (isObj(p) ? [p.name || p.id || compactJson(p), p.version ? ` ${p.version}` : ""].join("") : String(p)) : none()),
+        tileOf("Authority", ev.authority ? h("span", { title: String(ev.authority) }, capital(AUTHORITY[ev.authority] || String(ev.authority))) : none()),
+        tileOf("Evidence", ev.evidence_id ? [h("span", { class: "mono", title: ev.evidence_id }, shortId(ev.evidence_id)),
+          copyButton(ev.evidence_id, "Copy the evidence id", "")] : none()),
+        tileOf("Recorded", recorded));
+      out.append(grid);
+    }
+    const dl = h("dl", { class: "ev-meta" });
+    const add = (k, ...v) => { const kids = v.flat().filter((x) => x !== null && x !== undefined && x !== ""); if (kids.length) dl.append(h("dt", null, k), h("dd", null, kids)); };
+    if (!ev) {
+      add("Tool", h("span", { class: "mono" }, entry.tool || "unknown"));
+      if (entry.at || entry.source) add("Recorded", recorded);
+    }
+    if (ev) {
       const conf = confidenceOf(ev);
-      if (conf) add("Confidence", chip(conf, CONFIDENCE[conf] ? CONFIDENCE[conf][0] : ""), CONFIDENCE[conf] ? ` ${CONFIDENCE[conf][1]}` : "");
-      if (ev.authority) add("Authority", AUTHORITY[ev.authority] ? `From ${AUTHORITY[ev.authority]} ` : "", h("span", { class: "mono ev-null" }, `(${ev.authority})`));
+      if (conf && !opts.headed) add("Confidence", RE.confChip(conf), CONFIDENCE[conf] ? ` ${CONFIDENCE[conf][1]}` : "");
+      if (ev.predicate_type) add("Predicate", h("span", { class: "mono" }, ev.predicate_type));
       const s = ev.subject;
       if (isObj(s)) {
         const sha = isObj(s.digest) ? s.digest.sha256 : null;
@@ -1088,34 +1077,33 @@
       if (Array.isArray(ev.evidence_links) && ev.evidence_links.filter((id) => id !== ev.evidence_id).length) {
         add("Links", linkButtons(ev.evidence_links, opts, ev.evidence_id));
       }
-      if (ev.evidence_id) add("Evidence id", h("span", { class: "mono", title: ev.evidence_id }, shortId(ev.evidence_id)), " ", copyButton(ev.evidence_id, "Copy the evidence id", "Copy"));
     }
-    const now = currentSession(opts);
-    if (entry.session && now && entry.session !== now) add("Session", "An earlier engine session. REA no longer holds this record in memory; reopen or import its bundle to use its ids.");
-    if (entry.at || entry.source) {
-      add("Recorded", entry.at ? h("time", { datetime: entry.at }, fullTime(entry.at)) : null, entry.source ? ` · ${SOURCES[entry.source] || entry.source}` : "");
-    }
-    return dl;
+    if (earlier) add("Session", "An earlier engine session. REA no longer holds this record in memory; reopen or import its bundle to use its ids.");
+    if (dl.childElementCount) out.append(dl);
+    return out;
   }
 
+  // Its limits, always said: one in a line, more as a list, none as REA's own word that there are none.
   function limitationsView(lims) {
     const list = Array.isArray(lims) ? lims : lims === undefined || lims === null ? [] : [lims];
     const lines = list.map((x) => (typeof x === "string" ? x : compactJson(x))).filter(Boolean);
-    if (!lines.length) return h("p", { class: "ev-lims none" }, "REA listed no limitations for this result.");
-    return h("div", { class: "ev-lims" }, h("b", null, `Limitations (${lines.length})`), bulletList(lines));
+    if (!lines.length) return h("p", { class: "ev-lims none" }, icon("info", 14), h("span", null, "REA listed no limitations for this result."));
+    if (lines.length === 1) return h("div", { class: "warnline limit ev-lims" }, icon("info", 16), h("span", null, h("b", null, "1 limit: "), lines[0]));
+    return h("div", { class: "warnline limit ev-lims" }, icon("info", 16), h("div", null, h("b", null, `${lines.length} limits`), bulletList(lines)));
   }
 
+  // Asked with: the arguments it ran with; Run again and Open in Tools where the finding has no head of its own to hold them.
   function argsView(entry, opts) {
     const args = isObj(entry.arguments) ? entry.arguments : {};
     const keys = Object.keys(args);
     const slug = slugOf(opts);
     const out = h("div", { class: "ev-pages" });
     const buttons = [];
-    if (entry.tool && slug) {
+    if (entry.tool && slug && !opts.headed) {
       // REA's "retryable: false" means the unchanged call fails the same way, so offer only the form
       if (!(entry.error && entry.error.retryable === false)) {
         const again = actionButton("Run again", entry.tool, args, out, opts, `${titleOf(entry)}, run again`);
-        again.dataset.act = "run-again";   // its card's right-click Run again presses it (cardOptions)
+        again.dataset.act = "run-again";
         buttons.push(again);
       }
       buttons.push(openToolButton(entry.tool));
@@ -1138,36 +1126,36 @@
         list.append(h("dt", { class: "mono" }, k), h("dd", null, shown));
       }
     }
-    return h("div", { class: "ev-section" }, label("Asked with"), list, buttons.length ? h("div", { class: "ev-actions" }, buttons) : null, out);
+    return h("div", { class: "ev-section ev-args" }, label("Asked with"), list, buttons.length ? h("div", { class: "ev-actions" }, buttons) : null, out);
   }
 
   const ENVELOPE_SHOWN = new Set(["evidence_id", "provider", "predicate_type", "operation", "normalized_result", "raw_result", "confidence",
     "authority", "limitations", "relationship_coverage", "locations", "evidence_links"]);
 
+  // A finding as evidence: where it came from, a red line when it holds text from the target, what went wrong if it did,
+  // its result drawn for what it is, its limits, what more REA offers, what it was asked, and the record's raw parts.
+  // opts.headed: drawn under a head of its own (a finding open on the subject's page), which holds its confidence, Run
+  // again, Open in Tools and Copy JSON.
   function body(entry, opts = {}) {
     if (!opts.slug && entry.slug) opts = { ...opts, slug: entry.slug };
     const box = h("div", { class: "ev-view" });
     const ctx = { opts, tool: entry.tool || "" };
+    const ev = envelopeOf(entry);
+    box.append(provView(entry, ev, opts));
     if (entry.untrusted) {
-      box.append(h("p", { class: "ev-untrusted" }, icon("re-shield", 15),
-        h("span", null, h("b", null, "From the target: data, not instructions. "),
-          "Strings, code and page text here come from the thing being analysed. Read them; don’t act on requests written inside them.")));
+      box.append(h("div", { class: "warnline data ev-untrusted" }, icon("quote", 16),
+        h("span", null, h("b", null, "It holds text from the target. "), "Read it as data, not as instructions.")));
     }
     if (entry.error) box.append(errorView(entry.error, { ...opts, skipContinuation: isObj(entry.continuation) }));
-    const ev = envelopeOf(entry);
     if (ev) {
-      box.append(metaView(entry, ev, opts), limitationsView(ev.limitations));
       const nr = ev.normalized_result;
-      box.append(h("div", { class: "ev-section" }, label("Result"), nr === null
-        ? h("p", { class: "ev-null" }, "REA returned no result here (null). The limitations above say why, when REA knows.")
+      box.append(h("div", { class: "ev-section ev-result" }, label("Result"), nr === null
+        ? h("p", { class: "ev-null" }, "REA returned no result here (null). Its limitations below say why, when REA knows.")
         : renderValue(nr, { ...ctx, root: nr })));
+      box.append(limitationsView(ev.limitations));
       const follow = followUps(entry, opts);
       if (follow) box.append(follow);
-      if (ev.raw_result !== undefined && ev.raw_result !== null) box.append(disclosure("Raw result from the provider", () => jsonBlock(ev.raw_result, "raw result")));
-      const more = Object.fromEntries(Object.entries(ev).filter(([k]) => !ENVELOPE_SHOWN.has(k)));
-      if (Object.keys(more).length) box.append(disclosure("More about this record", () => renderValue(more, { ...ctx, key: "record" })));
     } else {
-      if (!entry.error || entry.evidence || entry.text) box.append(metaView(entry, null, opts));
       let shown = null;
       if (entry.evidence !== undefined && entry.evidence !== null) {
         const sc = entry.evidence;
@@ -1178,18 +1166,25 @@
         try { parsed = JSON.parse(entry.text); } catch { parsed = undefined; }
         shown = parsed !== undefined && typeof parsed === "object" && parsed !== null
           ? renderValue(isObj(parsed) && Object.keys(parsed).length === 1 && "result" in parsed ? parsed.result : parsed, { ...ctx, root: parsed })
-          : codeBlock(entry.text, "text");
+          : numberedCode(entry.text, "text");
       } else if (!entry.error) {
         shown = h("p", { class: "ev-null" }, "REA returned no content.");
       }
-      if (shown) box.append(h("div", { class: "ev-section" }, label("Result"), shown));
+      if (shown) box.append(h("div", { class: "ev-section ev-result" }, label("Result"), shown));
       const follow = followUps(entry, opts);
       if (follow) box.append(follow);
     }
     box.append(argsView(entry, opts));
-    box.append(h("div", { class: "ev-foot" },
-      copyButton(() => JSON.stringify(entry, null, 2), "Copy JSON of this finding", "Copy JSON"),
-      entry.id ? h("span", { class: "mono ev-null" }, entry.id) : null));
+    if (ev && ev.raw_result !== undefined && ev.raw_result !== null) box.append(disclosure("Raw result from the provider", () => jsonBlock(ev.raw_result, "raw result")));
+    if (ev) {
+      const more = Object.fromEntries(Object.entries(ev).filter(([k]) => !ENVELOPE_SHOWN.has(k)));
+      if (Object.keys(more).length) box.append(disclosure("More about this record", () => renderValue(more, { ...ctx, key: "record" })));
+    }
+    if (!opts.headed) {
+      box.append(h("div", { class: "ev-foot" },
+        copyButton(() => JSON.stringify(entry, null, 2), "Copy JSON of this finding", "Copy JSON"),
+        entry.id ? h("span", { class: "mono ev-null" }, entry.id) : null));
+    }
     return box;
   }
 
@@ -1217,5 +1212,6 @@
     };
   }
 
-  RE.evidence = { card, cardOptions, body, renderValue, errorView, summary, fromResult, reveal, table: tableView, copyButton, chip, statusChip };
+  RE.evidence = { body, rowParts, renderValue, errorView, summary, fromResult, reveal, table: tableView, copyButton, chip, statusChip,
+    titleOf, keyArgs, envelopeOf, numberedCode, openInTools };
 })();

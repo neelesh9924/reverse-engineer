@@ -442,11 +442,15 @@ class Studio:
                    "allowed_origins": info.get("allowed_origins") or known.get("allowed_origins") or [],
                    "url": target.get("url", ""), "error": known.get("error") or ""}
         engine = self.engines.state_of(slug) or {}
+        running = self.engines.engine_for(slug) if engine.get("state") == "running" else None
         return {"slug": slug, "name": record.get("name", slug), "kind": target.get("kind", "executable"),
                 "path": target.get("path", ""), "url": target.get("url", ""),
                 "exists": True if website else bool(subjects.target_exists(slug)),
                 "hashing": False if website else bool(subjects.hashing(slug)),
-                "engine": {"state": engine.get("state", "stopped"), "error": engine.get("error", "")},
+                # session: which engine run is the current one (a finding from another is labelled as earlier);
+                # since: when it started (seconds since the epoch), so the subject's head says how long it has run
+                "engine": {"state": engine.get("state", "stopped"), "error": engine.get("error", ""),
+                           "session": engine.get("session", ""), "since": running.since if running is not None else 0},
                 "web": web, "thread_rev": self.assistant.thread_rev(slug),
                 "evidence_rev": evidence.revision(slug), "evidence_count": evidence.count(slug)}
 

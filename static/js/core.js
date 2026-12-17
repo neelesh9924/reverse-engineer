@@ -62,6 +62,11 @@
     arrow: ["M5 12h14", "M13 6l6 6-6 6"],
     clock: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7v5l3 2"],
     list: ["M9 6h11", "M9 12h11", "M9 18h11", "M4.5 6h.01M4.5 12h.01M4.5 18h.01"],
+    // a trail of steps (What Claude ran, a workflow), text from the target (a quote), where a file is
+    route: ["M6 21.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", "M18 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", "M8.5 19h7a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H15.5"],
+    quote: ["M4 17v-6a5 5 0 0 1 5-5", "M13 17v-6a5 5 0 0 1 5-5"],
+    folder: ["M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2.5h6.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"],
+    more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
   };
   function icon(name, size = 16) {
     const svg = document.createElementNS(SVG, "svg");
@@ -228,7 +233,7 @@
     return document.body;
   }
 
-  // art: the sticker of the one thing the dialog is about, beside its title.
+  // art: the sticker of the one thing the dialog is about, in its tile beside its title.
   function openDialog({ title, body, actions, wide, onClose, className, hideTitle, describedBy, initialFocus, art: artName } = {}) {
     const opener = document.activeElement;
     const n = ++dialogCount;
@@ -239,7 +244,7 @@
     const foot = actions && actions.length ? h("div", { class: "modal-foot" }, actions) : null;
     const el = h("dialog", { class: `modal${wide ? " wide" : ""}${className ? " " + className : ""}`, "aria-labelledby": titleId, "aria-modal": "true",
       "aria-describedby": describedBy || null },
-      hideTitle ? heading : h("div", { class: "modal-head" }, artName ? art(artName, "modal-art") : null, heading, closeX), bodyBox, foot);
+      hideTitle ? heading : h("div", { class: "modal-head" }, artName ? tile(artName, "modal-tile") : null, heading, closeX), bodyBox, foot);
     if (hideTitle) closeX.remove();
     let closed = false;
     const handle = {
@@ -385,6 +390,11 @@
     for (const cat of catalogCache.categories || []) for (const t of cat.tools || []) if (t.name === name) return t;
     return null;
   }
+  // A workflow's title from the last catalogue fetched ("Investigate a feature" for investigate_feature), or "".
+  function promptTitle(name) {
+    const p = catalogCache && (catalogCache.prompts || []).find((x) => x && x.name === name);
+    return p ? p.title || "" : "";
+  }
 
   // ---------- running a tool ----------
   function newRunId() {
@@ -515,11 +525,88 @@
   function art(name, className = "") {
     return RE.brand ? RE.brand.art(name, className) : h("span", { class: `sticker ${className}`.trim() });
   }
+  // A sticker in its tile: where a thing is headed by one (a subject in the menu, a page's head, a block's head).
+  function tile(name, className = "") {
+    return h("span", { class: `tile${className ? " " + className : ""}`, "aria-hidden": "true" }, art(name));
+  }
+
+  // ---------- how sure a finding is: REA's confidence, as a ladder of three bars and its word ----------
+  // observed: seen directly in the target (three bars, green); derived: computed from observed facts (two, blue);
+  // inferred: a likely reading, not proven (one, violet). The shape and the word carry it, never the colour alone.
+  const CONF = {
+    observed: { key: "obs", word: "observed", why: "seen directly in the target" },
+    derived: { key: "der", word: "derived", why: "computed from observed facts" },
+    inferred: { key: "inf", word: "inferred", why: "a likely reading, not proven" },
+  };
+  // The confidence REA gave a finding ("observed", "derived", "inferred", or another word of REA's), or null.
+  function confidenceOf(entry) {
+    const ev = entry && entry.evidence;
+    if (!ev || typeof ev !== "object" || Array.isArray(ev) || !("normalized_result" in ev || "confidence" in ev)) return null;
+    const c = ev.confidence;
+    if (c === undefined || c === null) return null;
+    const level = typeof c === "object" ? c.level ?? c.value : c;
+    return level === undefined || level === null ? null : String(level);
+  }
+  // The ladder alone (its word is beside it, or in the thing it sits on): three bars, as many filled as REA could go.
+  function ladder(level, size = "") {
+    const known = CONF[level];
+    return h("span", { class: `ladder${known ? " " + known.key : ""}${size ? " " + size : ""}`, "aria-hidden": "true" }, h("b"), h("b"), h("b"));
+  }
+  // The ladder with its word, as a chip; another word of REA's shows as itself, with an empty ladder.
+  function confChip(level) {
+    const known = CONF[level];
+    return h("span", { class: `conf${known ? " " + known.key : ""}`, title: known ? `Confidence: ${known.word}, ${known.why}` : "Confidence" },
+      ladder(level), known ? known.word : String(level));
+  }
+
+  // ---------- which finding a step of Claude's recorded ----------
+  // A step (app/assistant.py Job.add) keeps the REA tool Claude called and the arguments it gave; the studio recorded the
+  // finding when REA answered (source "claude"). A step is matched to a finding of that run only by its tool, its
+  // arguments and its time: the same tool; every argument the same, save the ones the studio pins on a website's browser
+  // tools (app/webtarget.py pin_web_arguments); recorded no earlier than a moment before the step and no later than the
+  // run's end; each finding to one step, in order. Anything else stays unmatched, and an unmatched step shows no ladder.
+  const PINNED = new Set(["cdp_endpoint", "target_id", "allowed_origins"]);
+  function canon(v) {
+    if (Array.isArray(v)) return `[${v.map(canon).join(",")}]`;
+    if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(",")}}`;
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  const seconds = (iso) => { const d = parseTime(iso); return d ? d.getTime() / 1000 : NaN; };
+  function sameCall(step, entry, web) {
+    if (!step || !entry || step.tool !== entry.tool) return false;
+    const a = step.arguments, b = entry.arguments && typeof entry.arguments === "object" ? entry.arguments : {};
+    if (!a || typeof a !== "object" || Array.isArray(a)) return false;   // a step that kept no arguments is never matched
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (web && PINNED.has(k)) continue;
+      if (canon(a[k]) !== canon(b[k])) return false;
+    }
+    return true;
+  }
+  // steps: a run's steps, oldest first; findings: any findings (newest first, as the store lists them). start, end: the
+  // run's first and last moments (ISO; end empty while it runs). Returns, step by step, its finding or null.
+  function matchSteps(steps, findings, { start = "", end = "", web = false } = {}) {
+    const from = seconds(start), to = end ? seconds(end) : Infinity;
+    const pool = (findings || []).filter((e) => e && e.source === "claude" && e.tool)
+      .map((e) => ({ e, at: seconds(e.at) }))
+      .filter((x) => !isNaN(x.at) && (isNaN(from) || x.at >= from - 1) && x.at <= to + 1)
+      .sort((x, y) => x.at - y.at || (x.e.seq || 0) - (y.e.seq || 0));
+    const used = new Set();
+    return (steps || []).map((step) => {
+      if (!step || !step.tool) return null;
+      const at = seconds(step.at);
+      if (isNaN(at)) return null;
+      const hit = pool.find((x) => !used.has(x) && x.at >= at - 2 && sameCall(step, x.e, web));
+      if (!hit) return null;
+      used.add(hit);
+      return hit.e;
+    });
+  }
 
   Object.assign(RE, {
-    h, put, icon, art, addIcons, api, post, on, emit, announce, toast, copy, copyButton,
+    h, put, icon, art, tile, addIcons, api, post, on, emit, announce, toast, copy, copyButton,
     dialog: { open: openDialog }, confirm: confirmDialog, store, fmt, state, current, catalog, toolInfo, newRunId,
     runTool, confirmRun, cancelTool, matchScore, setupItems, drawSetup, setupMissing, focusables, visible,
+    CONF, confidenceOf, ladder, confChip, matchSteps, canon, promptTitle,
     // app.js replaces these two once it starts; until then they do the obvious thing.
     refresh: RE.refresh || (() => Promise.resolve()),
     go: RE.go || ((hash) => { location.hash = String(hash || "").replace(/^#/, ""); }),
