@@ -41,6 +41,33 @@ class ApiTest(unittest.TestCase):
 
     # ---- findings ----
 
+    def test_a_subjects_brief_says_which_tools_fit_it(self):
+        """The Tools page fits its list to the subject it runs on: each subject's brief carries the fit keys it accepts
+        (its kind, and an app bundle's platform from its file) and how the page names it."""
+        program = self.root / "targets" / "tool.exe"
+        program.write_bytes(b"MZ sample")
+        _, reply = self.client.post("/api/subjects/new", {"name": "Tool", "path": str(program), "kind": "executable"})
+        _, site = self.client.post("/api/subjects/new", {"name": "Site", "url": "https://docs.example.com", "kind": "website"})
+        briefs = {s["slug"]: (s["fit"], s["fit_name"]) for s in self.client.state()["subjects"]}
+        self.assertEqual(briefs[self.slug], (["archive", "archive/android"], "this APK"))
+        self.assertEqual(briefs[reply["slug"]], (["executable"], "this program"))
+        self.assertEqual(briefs[site["slug"]], (["website"], "this website"))
+        # and the REA providers whose tools are made for it, listed first on the Tools page
+        made_for = {s["slug"]: s["made_for"] for s in self.client.state()["subjects"]}
+        self.assertEqual(made_for[site["slug"]], ["browser-provider"])
+        self.assertEqual(made_for[self.slug], ["android-provider", "apktool-provider", "adb-provider", "jeb-provider", "flutter-provider"])
+        self.assertIn("official-proxy", made_for[reply["slug"]])
+
+    def test_the_prefill_notes_name_fields_by_their_plain_labels(self):
+        from app import catalog
+        _, reply = self.client.get(f"/api/tool/defaults?slug={self.slug}&name=decompile_all")
+        self.assertIn("output_directory", reply["arguments"])
+        label = catalog.tool("decompile_all")["fields"]["output_directory"]["label"]
+        self.assertNotIn("_", label)
+        self.assertEqual(reply["notes"], [f"{label} goes in this subject's work folder, with a new timestamped name."])
+        _, reply = self.client.get(f"/api/tool/defaults?slug={self.slug}&name=inspect_sqlite_database")
+        self.assertEqual(reply["notes"], ["Path comes from this subject's target. Change it if the tool should read a different file."])
+
     def test_findings_are_listed_newest_first_and_filtered(self):
         self.run_tool("binary_overview")
         self.run_tool("list_strings", {"detail": "complete"})
@@ -153,7 +180,9 @@ class ApiTest(unittest.TestCase):
         work = subjects.work_dir(self.slug)
         opened = self.defaults("open_binary")
         self.assertEqual(opened["arguments"], {"path": str(self.target)})
-        self.assertIn("path", opened["notes"][0])
+        # the note names the field it filled, by the label the form shows for it (open_binary's path: "Path")
+        from app import catalog
+        self.assertTrue(opened["notes"][0].startswith(catalog.tool("open_binary")["fields"]["path"]["label"] + " comes from"), opened["notes"])
         self.assertEqual(self.defaults("analyze_javascript_application")["arguments"]["input_path"], str(self.target))
         self.assertEqual(self.defaults("install_adb_package")["arguments"]["apk_path"], str(self.target))
         out = Path(self.defaults("decompile_all")["arguments"]["output_directory"])

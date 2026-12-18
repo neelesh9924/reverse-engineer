@@ -68,9 +68,9 @@ has the security model.
   - REA keeps its unknowns in its running engine only and drops them when it closes, so with the
     engine closed Still open says so plainly, with Start engine and Import a bundle. It never shows
     a list from before as current: a kept copy would drift from REA's and could contradict it.
-  - REA's confidence is a ladder of three bars, its word nearby (observed three, green; derived
-    two, blue; inferred one, violet; the word shown on chips and rows, the tooltip and name where
-    a row is narrow): shape and words carry it, never colour alone. Red marks only text from the
+  - REA's confidence is a ladder of three bars, its plain word nearby (observed: Seen directly, three, green; derived:
+    Worked out, two, blue; inferred: Likely, one, violet; the word shown on chips and rows, the tooltip and name where a
+    row is narrow, REA's own word on hover): shape and words carry it, never colour alone. Red marks only text from the
     target, blocked and contradicted. The accent is amber, `#b4530a` (dark `#f2a14a`); filled, as
     the main action and where you are in the menu, it stays a deep amber in both themes, so white
     words read on it.
@@ -93,6 +93,38 @@ has the security model.
     two columns, Still open closed, the ladders, the trail's matching, Bears on, the bench, the
     reach, the first start, AA in both themes, focus at every stop, no holes at 1356, 1536 and
     1600 px, the type scale).
+- **Plain words, a Tools page that fits, and a Guide** (the owner, 18 Dec 2026, a senior Android developer new to
+  reverse engineering: "how do i use this even? my rea for reverse engineering a website, i cant even understand tools in
+  it", then "it shows weird technical things here and there, train me too to use it efficiently!"). Their picks:
+  - **The Tools page fits the open subject.** With a subject in Runs on, it lists the tools REA's own metadata ties to
+    that kind of subject: each tool's contract group (`src/contracts/toolContracts.ts`) and kind, its family
+    (`toolFamilies.ts`), REA's README table of targets and docs' "Choosing families for common workflows", and the inputs
+    it reads; an app bundle's platform (APK, Apple, HarmonyOS, Electron) from its file, every platform when the file tells
+    none. Never guess a tool's fit: decide each from REA's own contract and schema. Only the tools that keep REA's
+    session state, Evidence bundles, open questions, evidence views, analysis settings and reconstruction checks fit
+    every kind; a tool whose inputs name a local file to open, a program address or function, a process to launch, an
+    app bundle, a saved pcap or a Node or Electron process does not fit a website (as the owner was told, 18 Dec 2026:
+    "for a website, its browser tools plus a few general ones"). The fitted list comes in two tiers: first, open, "Made
+    for this website / this APK / …", the fitting tools whose REA contract kind is a provider of that kind of target
+    (`providers` in the data file: a website's browser-provider tools, an APK's Android, ADB, Apktool, JEB and Flutter
+    ones); then, folded, "Also works here (N)", the rest that fit. "Show all" lists every tool; with no subject every tool
+    shows; a search offers what the fit leaves out; favourites, recent and a search list without tiers. One data file,
+    `app/plain_words.json`, holds each tool's plain line, group, kind and fit (`groups` with REA's ground for each, a
+    tool's own `fits` and `why` where its inputs differ from its group's), the `providers`, and the plain words for
+    fields; `app/catalog.py` joins them to the catalogue (`fit_keys`, `fits`, `made_for`, `made`, `field_words`), and a
+    subject's brief carries its `fit` and `made_for`. A tool the file does not know (a newer REA) keeps REA's own words,
+    marked, and fits no subject until the file names it.
+  - **Plain words everywhere, the technical details one click away.** Each tool says in a line what it tells you, never
+    more than REA's description (REA's text under its Details); each field has a plain label and help written from REA's
+    own description of it (else the plain reading of its name, never an invented meaning), its raw name on hover and
+    under the form's Details. A finding says who read it ("Read by JADX (the Android decompiler)"), its source, how sure
+    (Seen directly, Worked out, Likely: REA's observed, derived, inferred) and what it can't tell you; Still open says its
+    states and weights plainly; What Claude ran names each call by its tool's title. REA's own terms are never removed:
+    they stay on hover and under a Details fold, to copy. Leave alone what is the target's own content and what must be
+    copied as it is (paths, SHA-256, URLs). Claude is asked to answer in the same words (`app/claude.py`).
+  - **A Guide page** (`#~guide`, under Tools and Settings): eight lessons with pictures from the demo
+    (`dev/guide_shots.py` into `static/guide/`), recipes for a website and an APK whose every tool is a real REA tool
+    that fits (`tests/test_guide.py`), and a glossary of every term the studio shows with REA's word (`app/guide.py`).
 - **Tests only grow.** Never delete, skip or weaken a failing test to make a run pass: fix the
   code, or, if the test itself looks wrong, stop and ask the user first. CI's "Test count guard"
   fails a green run with fewer tests than the repo variable `MIN_TESTS` (268 when it was set up).
@@ -114,7 +146,8 @@ has the security model.
 - `app/assistant.py`: one Claude job at a time, the conversation, and turning tool results into
   findings (`entry_for`); a run's steps keep each REA call's tool and arguments (`Job.add`), for
   What Claude ran. `app/evidence.py`: findings on disk, per subject.
-- `app/catalog.py`: reads REA's built `dist/mcp-catalog.json` and groups the tools (`_RULES`).
+- `app/catalog.py`: reads REA's built `dist/mcp-catalog.json`, groups the tools (`_RULES`), and joins the studio's plain
+  words and each tool's fit to them (`app/plain_words.json`). `app/guide.py`: what the Guide says, served at `/api/guide`.
 - `app/attachments.py`, `static/attach.js`, `static/attach.css` and `tests/test_attachments.py` are
   SHARED byte for byte with sibling studios: never edit a copy here alone; change it in one studio,
   then copy it to all, so the copies stay identical.
@@ -126,7 +159,8 @@ has the security model.
   subject's browser, Windows job objects.
 - `static/`: `index.html`, `app.js` (the shell), `settings.js`, `theme.js`, and `js/` modules that
   share `window.RE` (`core.js`, `markdown.js`, `evidence.js`, `forms.js`, `tools.js`,
-  `panels.js`, `palette.js`). Styles: `app.css` (the look: its colour table, the face, the shell,
+  `panels.js`, `palette.js`, `guide.js`); `core.js` holds the plain words REA's terms share (`RE.CONF`, `RE.words`,
+  `RE.rawDetails`, `RE.meaning`). Styles: `app.css` (the look: its colour table, the face, the shell,
   the controls) and `css/` (`render.css` results, `tools.css`, `panels.css` the case), then
   `attach.css`.
 - `static/brand.css`, `static/brand.js`, `static/fonts/` (Bricolage, Caveat), `docs/the-look.md`
@@ -141,8 +175,9 @@ has the security model.
   browser `tests/test_ui.py`).
 - `dev/`: `demo_server.py` (the studio on stand-ins with made-up subjects, among them an APK,
   Pocket Ledger, on `fake_rea.py --demo`), `shots.py` (README screenshots at 1536×830 and 125%,
-  scrubbed of the user's name and folders), `cdp.py` (a small DevTools client), `brand_tokens.py`
-  (the shared look's colour table and its contrast check).
+  scrubbed of the user's name and folders), `guide_shots.py` (the Guide's pictures, the same way),
+  `cdp.py` (a small DevTools client), `brand_tokens.py` (the shared look's colour table and its
+  contrast check).
 
 ## Working here (Windows)
 

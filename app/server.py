@@ -31,7 +31,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import attachments, backends, catalog, checks, claude, config, evidence, mcp, settings, subjects, webtarget
+from . import attachments, backends, catalog, checks, claude, config, evidence, guide, mcp, settings, subjects, webtarget
 from .assistant import ATTACH_LIMITS, Assistant, parse_error
 from .claude import ClaudeRunner
 from .rea import Engines
@@ -443,8 +443,13 @@ class Studio:
                    "url": target.get("url", ""), "error": known.get("error") or ""}
         engine = self.engines.state_of(slug) or {}
         running = self.engines.engine_for(slug) if engine.get("state") == "running" else None
-        return {"slug": slug, "name": record.get("name", slug), "kind": target.get("kind", "executable"),
+        kind = target.get("kind", "executable")
+        return {"slug": slug, "name": record.get("name", slug), "kind": kind,
                 "path": target.get("path", ""), "url": target.get("url", ""),
+                # the tools that fit it (app/catalog.py): the fit keys it accepts, how the Tools page names it, and the REA
+                # provider kinds whose tools are made for it (listed first, the rest that fit folded)
+                "fit": catalog.fit_keys(kind, target.get("path", "")), "fit_name": catalog.fit_name(kind, target.get("path", "")),
+                "made_for": catalog.made_for(kind, target.get("path", "")),
                 "exists": True if website else bool(subjects.target_exists(slug)),
                 "hashing": False if website else bool(subjects.hashing(slug)),
                 # session: which engine run is the current one (a finding from another is labelled as earlier);
@@ -759,6 +764,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._report(slug, arg("format", "md"))
         if url.path == "/api/catalog":
             return self._json(catalog.catalogue())
+        if url.path == "/api/guide":
+            return self._json(guide.content())
         if url.path == "/api/tool/defaults":
             return self._json(self._defaults(slug, arg("name")))
         if url.path == "/api/sessions":
@@ -829,6 +836,10 @@ class Handler(BaseHTTPRequestHandler):
         props = _props(tool)
         target = record.get("target") or {}
         arguments, notes = {}, []
+        said = tool.get("fields") or {}
+
+        def names(keys):   # the fields by their plain labels, as the form shows them
+            return ", ".join(str((said.get(key) or {}).get("label") or key) for key in keys)
         if subjects.is_website(record):
             wanted = [key for key in WEB_FIELDS if key in props] if webtarget.is_browser_tool(name, props) else []
             if wanted:
@@ -836,7 +847,7 @@ class Handler(BaseHTTPRequestHandler):
                 if info:
                     for key in wanted:
                         arguments[key] = info.get(key) if key != "cdp_endpoint" else info.get("endpoint")
-                    notes.append(", ".join(wanted) + " come from the browser the studio runs for this site; "
+                    notes.append(names(wanted) + " come from the browser the studio runs for this site; "
                                  "the studio keeps them pinned to it.")
                 else:
                     notes.append("Open the subject to start the site's browser; its DevTools details fill in here.")
@@ -857,7 +868,7 @@ class Handler(BaseHTTPRequestHandler):
                         filled.append(key)
             if filled:
                 verb = "comes" if len(filled) == 1 else "come"
-                notes.append(f"{', '.join(filled)} {verb} from this subject's target. Change "
+                notes.append(f"{names(filled)} {verb} from this subject's target. Change "
                              f"{'it' if len(filled) == 1 else 'them'} if the tool should read a different file.")
         outputs = []
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -871,7 +882,7 @@ class Handler(BaseHTTPRequestHandler):
             work = subjects.work_dir(slug)
             for key, leaf in outputs:
                 arguments[key] = str(work / leaf)
-            notes.append(", ".join(key for key, _ in outputs) + " go in this subject's work folder, with a new "
+            notes.append(names(key for key, _ in outputs) + (" goes" if len(outputs) == 1 else " go") + " in this subject's work folder, with a new "
                          "timestamped name.")
         return {"arguments": arguments, "notes": notes}
 

@@ -381,7 +381,7 @@ window.studioSettings = (() => {
         row.dot.className = `dot ${kindOf(b)}`;
         row.chip.className = `chip ${kindOf(b)}`;
         setText(row.chip, statusOf(b));
-        setText(row.found, b.found_path ? `Found: ${b.found_path}` : `Not found. ${b.unlocks || ""}`.trim());
+        setText(row.found, b.found_path ? `Found: ${b.found_path}` : "Not found.");
         if (row.path) drawFound(`bk-${b.id}`, b.found_path || "");
       }
       return;
@@ -393,7 +393,9 @@ window.studioSettings = (() => {
       const foundId = `bk-${id}-found`;
       const dot = ui.h("i", { class: `dot ${kindOf(b)}`, "aria-hidden": "true" });
       const chip = ui.h("span", { class: `chip ${kindOf(b)}` }, statusOf(b));
-      const found = ui.h("small", { id: foundId }, b.found_path ? `Found: ${b.found_path}` : `Not found. ${b.unlocks || ""}`.trim());
+      const found = ui.h("small", { id: foundId }, b.found_path ? `Found: ${b.found_path}` : "Not found.");
+      // what it is for, in a line (the backend's own word for what it unlocks in REA)
+      const forWhat = b.unlocks ? ui.h("span", { class: "b-what", id: `bk-${id}-what` }, `For ${b.unlocks}.`) : null;
       backendRows[b.id] = { dot, found, chip };
       const controls = [];
       if (b.configurable) {
@@ -420,8 +422,8 @@ window.studioSettings = (() => {
       } else {
         controls.push(ui.h("span", { class: "field-hint" }, "Detected by itself; nothing to set."));
       }
-      return ui.h("div", { class: "backend", role: "group", "aria-labelledby": nameId }, dot,
-        ui.h("div", { class: "b-text" }, ui.h("b", { id: nameId }, b.label), found), chip,
+      return ui.h("div", { class: "backend", role: "group", "aria-labelledby": nameId, "aria-describedby": forWhat ? `bk-${id}-what` : null }, dot,
+        ui.h("div", { class: "b-text" }, ui.h("b", { id: nameId }, b.label), forWhat, found), chip,
         ui.h("div", { class: "b-controls" }, controls));
     }));
     for (const b of list) if (backendRows[b.id] && backendRows[b.id].path) drawFound(`bk-${b.id}`, b.found_path || "");

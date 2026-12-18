@@ -277,27 +277,31 @@ def main(argv=None):
             shot(page, out / "findings.png")
             stop_workflow(page)
 
-            # Tools: a search, a tool's form beside the list, a long run with its progress and Cancel
+            # Tools: the tools that fit the APK, an Android tool's form beside the list, a long run with its progress and Cancel
             long_run(page)
-            page.evaluate("{ const s = document.getElementById('tlSearch'); s.value = 'search strings';"
-                          " s.dispatchEvent(new Event('input', {bubbles: true})); }")
-            page.evaluate("document.querySelector('#toolsPage .tl-toggle[data-name=\"search_strings\"]').click()")
-            page.pump(0.6)
-            page.evaluate("(() => { const i = document.querySelector('#tool-search_strings-body input'); if (i) { i.value = 'staging';"
+            page.evaluate("document.getElementById('tlAll').getAttribute('aria-pressed') === 'true' && document.getElementById('tlAll').click()")
+            go(page, "~tools/search_android_classes")
+            wait(page, "!!document.querySelector('#tool-search_android_classes-body .tl-said')")
+            page.evaluate("document.getElementById('toolsPage').scrollTop = 0")
+            page.evaluate("(() => { const i = document.querySelector('#tool-search_android_classes-body .f-field[data-key=query] input'); if (i) { i.value = 'Sync';"
                           " i.dispatchEvent(new Event('input', {bubbles: true})); } })()")
             shot(page, out / "tools.png")
             wait(page, "!document.querySelector('#tlRuns .run .spin')", timeout=60, after=0.4)
 
-            # a tool's result under its form
-            go(page, "~tools/read_bytes")
-            run = "document.querySelector('#toolsPage button[aria-label=\"Run Read Bytes\"]')"
-            wait(page, f"{run} && {run}.getClientRects().length > 0")
-            page.evaluate("(() => { const f = document.getElementById('tool-read_bytes-body'); for (const i of f.querySelectorAll('input')) {"
-                          " if (/address/.test(i.id) && !i.value) { i.value = '0x401000'; i.dispatchEvent(new Event('input', {bubbles: true})); } } })()")
+            # an Android tool's result under its form
+            go(page, "~tools/inspect_android_package")
+            run = "document.querySelector('#toolsPage button[aria-label=\"Run Inspect Android Package\"]')"
+            wait(page, f"{run} && {run}.getClientRects().length > 0 && document.querySelector('#tool-inspect_android_package-body input').value")
             page.evaluate(f"{run}.click()")
-            wait(page, "!!document.querySelector('#tool-read_bytes-body .tl-run-status.ok, #tool-read_bytes-body .tl-run-status.bad')", timeout=30)
-            page.evaluate("document.querySelector('#tool-read_bytes-body .tl-run').scrollIntoView({ block: 'start' })")
+            wait(page, "!!document.querySelector('#tool-inspect_android_package-body .tl-run-status.ok, #tool-inspect_android_package-body .tl-run-status.bad')", timeout=30)
+            page.evaluate("document.querySelector('#tool-inspect_android_package-body .tl-run').scrollIntoView({ block: 'start' })")
             shot(page, out / "tool-form.png")
+
+            # the Guide: its lessons, with their pictures
+            go(page, "~guide")
+            wait(page, "document.querySelectorAll('#guidePage .lesson').length === 8 && [...document.querySelectorAll('#guidePage .shot-frame img.when-light')]"
+                       ".every((i) => { i.loading = 'eager'; return i.complete && i.naturalWidth > 0; })", timeout=30)
+            shot(page, out / "guide.png")
 
             go(page, "~settings")
             wait(page, "document.querySelectorAll('#settingsPage .backend').length > 0", timeout=25)

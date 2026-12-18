@@ -182,8 +182,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 
 /* ───────────── the shell: the menu, the page's panel, Ask Claude's ───────────── */
 .app { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--assist-w); height: 100vh; overflow: hidden; }
-.app.no-assist, .app.on-tools, .app.on-settings, .app.on-empty { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
-.app.no-assist .assist, .app.on-tools .assist, .app.on-settings .assist, .app.on-empty .assist { display: none; }
+.app.no-assist, .app.on-tools, .app.on-settings, .app.on-guide, .app.on-empty { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+.app.no-assist .assist, .app.on-tools .assist, .app.on-settings .assist, .app.on-guide .assist, .app.on-empty .assist { display: none; }
 .main { min-width: 0; min-height: 0; display: flex; padding: 10px 10px 10px 0; outline: none; }
 .stage { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 18px; background: var(--panel);
   box-shadow: var(--sh-panel); overflow: hidden; container: stage / inline-size; }
@@ -364,6 +364,25 @@ button.chip:hover { filter: brightness(.97); }
 .conf.inf { background: var(--inf-tint); color: var(--inf-ink); }
 .spin { flex: none; display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent-tint-2); border-top-color: var(--accent);
   animation: spin .9s linear infinite; }
+/* a "?" that says what a term means (on hover, to a screen reader, and in a note when pressed) */
+.what { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; margin: 0 0 0 4px; padding: 0; border: 1px solid var(--edge);
+  border-radius: 50%; background: var(--card); color: var(--ink-2); font: 800 11px/1 var(--font); vertical-align: 1px; cursor: help; }
+.what:hover { border-color: var(--accent); color: var(--accent-ink); }
+/* Details: REA's own terms, folded under the plain words, to read and copy */
+.raw { min-width: 0; font-size: 13px; }
+.raw > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 8px 2px 4px; border-radius: 7px; list-style: none; cursor: pointer;
+  color: var(--ink-2); font-size: 13px; font-weight: 700; }
+.raw > summary::-webkit-details-marker { display: none; }
+.raw > summary:hover { background: var(--hover-card); color: var(--ink); }
+.raw > summary .icon { color: var(--muted); transition: transform .15s; }
+.raw[open] > summary .icon { transform: rotate(90deg); }
+.raw-list { display: grid; grid-template-columns: minmax(110px, max-content) minmax(0, 1fr); gap: 5px 14px; margin: 6px 0 0; padding: 10px 12px; border-radius: 10px;
+  background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+.raw-list dt { color: var(--muted); font-weight: 650; overflow-wrap: anywhere; }
+.raw-list dd { display: grid; gap: 2px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.raw-list code { font: 600 12.5px var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.raw-text { color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+.raw-copy { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 
 /* ───────────── a page's head: what it is, where it lives, its fingerprint ───────────── */
 /* every page's head the same height, with or without buttons: its title row as tall as a button, its line as a chip */
@@ -393,7 +412,8 @@ button.chip:hover { filter: brightness(.97); }
    bench's own word, and only then does it take a second line */
 .bench.tight .inst.off { display: none; }
 .bench.tighter .perm-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.bench.tighter > .lbl, .bench.tighter > .vr { display: none; }
+.bench.tighter > .lbl, .bench.tighter > .vr, .bench.tighter > .bench-what { display: none; }
+.bench > .bench-what { margin-left: -4px; }
 .bench.wraps { flex-wrap: wrap; row-gap: 6px; }
 .bench.wraps .insts-row { flex-wrap: wrap; }
 .bench .lbl, .backends-row .lbl { color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
@@ -465,14 +485,18 @@ button.inst:hover { box-shadow: inset 0 0 0 1px var(--edge); }
 .trail-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; min-height: 26px; padding: 3px 4px;
   border: 0; border-radius: 7px; background: transparent; color: var(--ink); font-size: 12.5px; text-align: left; }
 button.trail-row:hover { background: var(--hover-card); }
-.trail-row .mono { color: var(--ink); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trail-row .step { color: var(--ink); font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trail-row .plain { color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trail-row em { color: var(--muted); font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
-.trail-list li.on .mono { color: var(--accent-ink); }
-.trail-list li.failed .mono { color: var(--bad-ink); }
+.trail-list li.on .step { color: var(--accent-ink); }
+.trail-list li.failed .step { color: var(--bad-ink); }
 .trail-fail { display: grid; place-items: center; width: 14px; height: 14px; color: var(--bad); }
 .trail-none { display: block; width: 14px; height: 2px; border-radius: 2px; background: var(--line-2); }
 .trail-more { margin-top: 2px; }
+.trail-raw:empty { display: none; }
+.trail-raw .raw > summary { font-size: 12.5px; }
+.raw-calls { display: grid; gap: 4px; margin: 6px 0 0; padding: 8px 10px 8px 28px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.raw-calls code { font: 600 12px var(--mono); color: var(--ink); overflow-wrap: anywhere; }
 .activity .meta, .meta { color: var(--muted); font-size: 12px; font-weight: 600; }
 .activity .who .pulse { margin-right: 2px; }
 .activity-bar { height: 6px; border-radius: 99px; background: var(--chip); overflow: hidden; }
@@ -692,7 +716,7 @@ button.trail-row:hover { background: var(--hover-card); }
 @media (max-width: 899px) {
   :root { --sidebar-w: 0px; }
   body { overflow: auto; }
-  .app, .app.no-assist, .app.on-tools, .app.on-settings, .app.on-empty { grid-template-columns: minmax(0, 1fr); height: auto; overflow: visible; }
+  .app, .app.no-assist, .app.on-tools, .app.on-settings, .app.on-guide, .app.on-empty { grid-template-columns: minmax(0, 1fr); height: auto; overflow: visible; }
   .sidebar { height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px; }
   .sidebar .nav { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; max-height: none; }
   .sidebar .nav > li { flex: 0 0 auto; }

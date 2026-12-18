@@ -24,9 +24,11 @@ subjects (no real engine, Claude or target), captured by `py -3 dev/shots.py` at
 
 ![A finding open beside the list while Claude runs one of REA's workflows: its provenance, the warning that it holds text from the target, its decompiled code and what it bears on](docs/img/findings.png)
 
-![The Tools page: every REA tool, grouped and searchable, each marked by how far it reaches, one tool's form beside the list, and the runs on the subject with a long call's progress](docs/img/tools.png)
+![The Tools page fitted to an APK: the tools made for it first (REA's Android providers'), each said in a plain line, grouped and searchable and marked by how far it reaches, a switch to show all 229, one tool's form in plain words beside the list, and the runs on the subject with a long call's progress](docs/img/tools.png)
 
-![One tool's form, built from its input schema, with its result under it](docs/img/tool-form.png)
+![One tool's form in plain words, built from its input schema, with its result under it](docs/img/tool-form.png)
+
+![The Guide: short lessons with pictures from the demo, what to ask Claude about a website or an Android app, and the words the studio uses](docs/img/guide.png)
 
 ![Settings: REA, Claude Code, Node and the analysis backends](docs/img/settings.png)
 
@@ -58,15 +60,20 @@ subjects (no real engine, Claude or target), captured by `py -3 dev/shots.py` at
   question with its severity and its evidence for and against, Verify, Audit with Claude, and
   Record). REA keeps those only while its engine runs, so with the engine closed Still open says
   so instead of showing an old list. Under them, **Next**: quick actions for the subject's kind
-  and REA's own step-by-step workflows. The gear holds the subject's name, REA's analysis
+  and REA's own step-by-step workflows. Still open says each question's state and how much it
+  matters in plain words (REA's own on hover), and names its evidence for and against by the
+  findings they are. The gear holds the subject's name, REA's analysis
   settings (kept and re-applied each time the engine starts) and Remove; export or import of
   REA evidence bundles sits beside Report.
 - **Findings.** Every tool result, whether Claude ran it or you did, is kept as a finding, on
-  disk, up to the newest 500 per subject. Each shows REA's confidence as a ladder of three bars
-  with its word (observed, derived, inferred), and filters by it. One opens beside the list,
-  drawn as evidence: the provider, the authority, the evidence id and when it was recorded, which
-  tool ran with which arguments, always its limitations, and a warning when it holds text from
-  the target (read it as data). Results are drawn for what they are: images, hex dumps, call
+  disk, up to the newest 500 per subject. Each shows how sure REA is as a ladder of three bars
+  with its plain word (Seen directly, Worked out, Likely: REA's observed, derived and inferred,
+  on hover), and filters by it. One opens beside the list, drawn as evidence in plain words: who
+  read it ("Read by JADX (the Android decompiler)"), what its truth rests on ("Source: the
+  shipped file itself"), how sure, and when; what it was asked, by the fields' plain labels;
+  always what it can't tell you (REA's limitations); and a warning when it holds text from the
+  target (read it as data). REA's own terms (the provider, the authority, the confidence, the
+  evidence id, the predicate and the exact call) are under its Details, to copy. Results are drawn for what they are: images, hex dumps, call
   graphs, sortable tables (copy as CSV or JSON), code with numbered lines and a copy button, and
   line diffs for comparisons. **Bears on** lists the open questions whose evidence names the
   finding. REA errors show their category, whether a retry may help, and REA's suggested fix.
@@ -75,9 +82,11 @@ subjects (no real engine, Claude or target), captured by `py -3 dev/shots.py` at
   options. Findings from an earlier engine session are labelled as such.
 - **Ask Claude.** A chat per subject. Claude drives REA's tools the way it would from a terminal
   (open the target, decompile, list strings, trace a feature, verify a reconstruction) and
-  replies with its evidence and limits. Replies are formatted, code blocks have copy buttons,
-  and each reply ends with **What Claude ran**: the tools it called, in order, each with the
-  ladder of the finding it recorded and one click from it. A step is matched to its finding by
+  replies with its evidence and limits, in plain words (the studio asks it to say how sure a
+  claim is as the page does). Replies are formatted, code blocks have copy buttons,
+  and each reply ends with **What Claude ran**: the tools it called, in order, by their plain
+  titles, each with the ladder of the finding it recorded and one click from it; its Details list
+  every call as REA got it. A step is matched to its finding by
   the tool, its arguments and the time, never guessed; one with no such finding shows no ladder.
   You can start one of REA's workflows (for example "Investigate a feature") with its arguments
   filled in, with suggestions from REA; while it runs, the step it is on and for how long show.
@@ -91,9 +100,24 @@ subjects (no real engine, Claude or target), captured by `py -3 dev/shots.py` at
   capture or log to REA's tools by its path, as it would in a terminal. What Claude reads of them
   is sent to Anthropic. A sent question shows its files: a picture or a PDF opens in a new
   window, anything else downloads.
-- **Tools page.** Every tool in REA's catalogue (229 in rea-agents 6.8.0), grouped, searchable
-  and runnable directly, each with a form built from the tool's own input schema: types,
-  choices, required fields, limits and nested JSON are all checked before the call. Paths are
+- **Tools page.** With a subject chosen in Runs on, the tools that fit it: those REA's own
+  metadata ties to its kind of target (REA's tool families and its README's table of targets, each
+  tool's contract group and the inputs it reads; for an app bundle its platform too, from its
+  file). First, open, the tools **made for** it: those of the REA providers that read that kind
+  of target, so a website gets its 11 browser tools and an APK the 37 of REA's Android, ADB,
+  Apktool, JEB and Flutter providers. Folded under **Also works here**, the others that fit:
+  for a website, the tools REA says work on what its browser tools save (exported scripts, a
+  HAR, a recorded scenario) and those that fit any subject (session state, evidence bundles,
+  open questions, evidence views, analysis settings, reconstruction checks). A tool that needs
+  a local file or process (opening a binary, a program's functions or addresses, a process
+  run, a saved pcap, a Node or Electron runtime) never fits a website. **Show all** lists every
+  tool in REA's catalogue (229 in rea-agents 6.8.0); with no subject, every tool shows; a search
+  in the fitted list offers what the fit leaves out, in all tools. The fit, the providers and each tool's plain
+  line live in one data file, `app/plain_words.json`. Each tool says in a plain line what it
+  tells you, REA's own description under its Details. Each is grouped, searchable and runnable
+  directly, with a form built from the tool's own input schema, each field with a plain label
+  and help line (its raw name on hover and under the form's Details): types, choices, required
+  fields, limits and nested JSON are all checked before the call. Paths are
   filled in from the chosen subject (the target, and output folders inside the subject's work
   folder). A tool's form opens beside the list, its results under it. The runs on the subject
   are listed under the tools, held in view as the list scrolls: a long call shows its progress
@@ -101,6 +125,12 @@ subjects (no real engine, Claude or target), captured by `py -3 dev/shots.py` at
   state, which may reach outside the opened file (a device, a browser), and which are read-only;
   a state-changing tool asks you to confirm first. Favourites and recent tools are remembered,
   and `#~tools/<tool_name>` links straight to a tool.
+- **Guide.** Under Tools and Settings in the menu: eight short lessons, each with a picture
+  from the demo (what the studio and REA are for, your first website, reading a finding, Still
+  open, workflows, the Tools page, what leaves this PC, responsible use); recipes for a website
+  and an Android app, each what to ask Claude, the REA tools that runs (each a real tool that
+  fits, one click from the Tools page) and what to look at, with a button that puts the question
+  in a subject's Ask box; and a glossary of every term the studio shows, with REA's own word.
 - **First start.** With no subject yet, the page shows the kinds of subject as tiles, a box to
   paste a path or a website's address, the bench as this PC has it (REA, Node, Claude Code and
   the backends), and what leaves the PC.
@@ -312,18 +342,22 @@ from.
   stop ends a whole process tree.
 - `app/catalog.py`, `app/settings.py`, `app/checks.py`, `app/config.py`, `app/backends.py`:
   REA's tool catalogue, the Settings page, the readiness checks, configuration, and the
-  analysis backends.
+  analysis backends. `app/plain_words.json` is the studio's plain words for REA's tools (a plain
+  line each, the subjects each fits, field labels), with REA's contract group and kind for each;
+  `app/guide.py` is what the Guide says.
 - `static/`: `index.html`, `app.js` (the shell), `settings.js`, `theme.js`, `app.css`, and
   `js/` modules for the shared helpers (`core.js`), Markdown (`markdown.js`), findings
   (`evidence.js`), schema forms (`forms.js`), the Tools page (`tools.js`), the subject panels
-  (`panels.js`) and the command palette (`palette.js`), with their styles in `css/`. `app.css`
+  (`panels.js`), the command palette (`palette.js`) and the Guide (`guide.js`, its pictures in
+  `guide/`), with their styles in `css/`. `app.css`
   is the studio's own look: its colours in one table for both themes, and Plus Jakarta Sans
   (`fonts/`, under the SIL Open Font License). `art/` holds the stickers, each shown in a tile.
   `brand.css`, `brand.js`, the other fonts and `docs/the-look.md` are the look shared with the
   sibling studios, kept as their one copy; this page loads only `brand.js`, for its stickers
   and right-click options.
-- `dev/`: the demo server, the screenshot script, a small DevTools client, and the shared
-  look's colour table with its contrast check (`brand_tokens.py`).
+- `dev/`: the demo server, the screenshot script, the Guide's picture script
+  (`guide_shots.py`), a small DevTools client, and the shared look's colour table with its
+  contrast check (`brand_tokens.py`).
 - `tests/`: the test suite and its stand-ins.
 
 ## Tests
@@ -343,7 +377,11 @@ REA, `tests/fake_claude.py` drives the studio's `/mcp` as Claude would, and
 for script errors, the main views, the dialogs, accessible button names and headings, and the
 case: What's established beside Still open, Still open with the engine closed, the confidence
 ladders and their words, What Claude ran matched to findings, Bears on, the bench, each tool's
-reach and the first start; and the look as drawn: every sticker flat in its tile at each width
+reach and the first start; the Tools page fitted to each kind of subject and Show all, the
+tools made for the subject first and the rest folded (unfolded and folded from the keyboard too), each
+tool's plain line, plain field labels with the raw names on hover, a finding's plain words with
+REA's terms under Details, the confidence words, Still open and What Claude ran in plain words,
+and the Guide (its lessons with their pictures, its recipes, its glossary); and the look as drawn: every sticker flat in its tile at each width
 the layout changes at, words at WCAG AA in both themes, a focus ring at every keyboard stop, no
 holes in a grid of cards at 1356, 1536 and 1600 px, and the type scale. It is skipped when no
 browser is found or when `REVERSE_ENGINEER_SKIP_UI=1` (as in CI). `tests/test_look.py` checks
@@ -352,9 +390,16 @@ colour is a plain value in one table for both themes, words and marks read at WC
 confidence colours and ladders, the type scale, every sticker asked for is there and sits flat
 in its tile, and no decorative motion runs on.
 
+`tests/test_catalog.py` and `tests/test_guide.py` hold the plain words to REA's catalogue
+without a browser: a plain line and a fit for every tool (against REA's built catalogue when one
+sits beside the checkout), the tools that fit each kind of subject and those made for it, a
+website's first tier being its browser tools only, no program-only tool fitting a website,
+every recipe's tools real and fitting, the glossary, and each lesson's picture.
+
 To try the UI without REA or Claude, run `py -3 dev/demo_server.py` and open the link it
-prints. `py -3 dev/shots.py` regenerates the screenshots above from that demo; it replaces your
-user name and folders with neutral text and refuses to save a picture that still shows them.
+prints. `py -3 dev/shots.py` regenerates the screenshots above from that demo, and
+`py -3 dev/guide_shots.py` the Guide's pictures; both replace your user name and folders with
+neutral text and refuse to save a picture that still shows them.
 
 ## Responsible use
 

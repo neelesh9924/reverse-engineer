@@ -196,7 +196,7 @@ class LookFilesTest(unittest.TestCase):
         self.assertEqual(sorted(asked - here), [], "asked for, but not in static/art")
         # ...and every one there is named by a script (some through a table: a kind's)
         self.assertEqual(sorted(name for name in here if f'"{name}"' not in scripts), [], "in static/art, but never shown")
-        self.assertEqual(len(here), 12)
+        self.assertEqual(len(here), 13)   # the twelve of the case, and the Guide's (a map and compass, LinkedIn Studio's own)
 
     def test_a_sticker_sits_flat_in_its_tile_and_takes_no_pointer(self):
         """A sticker never covers anything and never tilts: it takes no pointer, no rule turns it or pushes it out of its

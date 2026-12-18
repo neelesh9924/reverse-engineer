@@ -395,6 +395,12 @@
     const p = catalogCache && (catalogCache.prompts || []).find((x) => x && x.name === name);
     return p ? p.title || "" : "";
   }
+  // A workflow argument's plain label ("Function" for procedure), or its raw name.
+  function promptArgLabel(name, arg) {
+    const p = catalogCache && (catalogCache.prompts || []).find((x) => x && x.name === name);
+    const a = p && (p.arguments || []).find((x) => x && x.name === arg);
+    return (a && a.label) || arg;
+  }
 
   // ---------- running a tool ----------
   function newRunId() {
@@ -531,13 +537,16 @@
   }
 
   // ---------- how sure a finding is: REA's confidence, as a ladder of three bars and its word ----------
-  // observed: seen directly in the target (three bars, green); derived: computed from observed facts (two, blue);
-  // inferred: a likely reading, not proven (one, violet). The shape and the word carry it, never the colour alone.
+  // observed: read straight from the target (three bars, green); derived: computed from what was seen (two, blue);
+  // inferred: a reading of what was seen, not proven (one, violet). The shape and the plain word carry it, never the colour
+  // alone; REA's own word stays on hover and under a finding's Details.
   const CONF = {
-    observed: { key: "obs", word: "observed", why: "seen directly in the target" },
-    derived: { key: "der", word: "derived", why: "computed from observed facts" },
-    inferred: { key: "inf", word: "inferred", why: "a likely reading, not proven" },
+    observed: { key: "obs", word: "Seen directly", rea: "observed", why: "read straight from the target" },
+    derived: { key: "der", word: "Worked out", rea: "derived", why: "computed from what was seen" },
+    inferred: { key: "inf", word: "Likely", rea: "inferred", why: "a reading of what was seen, not proven" },
   };
+  // A level's words for a tooltip: "Seen directly: read straight from the target (REA: observed)".
+  const confTitle = (level) => { const k = CONF[level]; return k ? `${k.word}: ${k.why} (REA: ${k.rea})` : `REA: ${level}`; };
   // The confidence REA gave a finding ("observed", "derived", "inferred", or another word of REA's), or null.
   function confidenceOf(entry) {
     const ev = entry && entry.evidence;
@@ -552,11 +561,67 @@
     const known = CONF[level];
     return h("span", { class: `ladder${known ? " " + known.key : ""}${size ? " " + size : ""}`, "aria-hidden": "true" }, h("b"), h("b"), h("b"));
   }
-  // The ladder with its word, as a chip; another word of REA's shows as itself, with an empty ladder.
+  // The ladder with its plain word, as a chip (REA's word on hover); another word of REA's shows as itself, with an empty
+  // ladder.
   function confChip(level) {
     const known = CONF[level];
-    return h("span", { class: `conf${known ? " " + known.key : ""}`, title: known ? `Confidence: ${known.word}, ${known.why}` : "Confidence" },
+    return h("span", { class: `conf${known ? " " + known.key : ""}`, title: `How sure: ${confTitle(level)}` },
       ladder(level), known ? known.word : String(level));
+  }
+
+  // ---------- plain words for REA's terms (the raw term stays on hover and under Details) ----------
+  // Who read it: REA's provider, by its id or name. A provider not listed here is said by REA's own name.
+  const PROVIDERS = {
+    jadx: "JADX (the Android decompiler)", apktool: "Apktool (the Android resource decoder)", ghidra: "Ghidra (a decompiler for programs)",
+    hopper: "Hopper (a disassembler)", ida: "IDA (a disassembler)", kuna: "Kuna (a decompiler)", jeb: "JEB (a decompiler)",
+    frida: "Frida (it runs your scripts inside a program)", adb: "ADB (it talks to a connected Android device)",
+    rizin: "Rizin (a reverse-engineering command line)", cutter: "Cutter (Rizin’s app)", objdump: "objdump (a disassembler)",
+    gdb: "GDB (a debugger)", lldb: "LLDB (a debugger)", tshark: "TShark (Wireshark’s command line)", sqlite: "SQLite (the database reader)",
+  };
+  function providerName(p) {
+    if (!p) return "";
+    if (typeof p === "string") return p;
+    return String(p.name || p.id || "");
+  }
+  // "JADX (the Android decompiler)", "REA itself" for REA's own readers (rea-…), else REA's name for it.
+  function providerWords(p) {
+    const raw = providerName(p);
+    const id = String((p && typeof p === "object" && p.id) || raw).toLowerCase();
+    const key = Object.keys(PROVIDERS).find((k) => id === k || id.startsWith(`${k}-`) || id.split(/[\s/]+/)[0] === k);
+    if (key) return PROVIDERS[key];
+    if (/^rea[-_]/.test(id) || id === "rea") return "REA itself";
+    return raw;
+  }
+  // Where REA says a result's truth comes from (its authority).
+  const AUTHORITY = {
+    "shipped-artifact": "the shipped file itself",
+    "controlled-replay": "a run REA controlled and recorded",
+    "historical-reference": "an earlier recording, such as a saved capture",
+    "external-service": "an outside service, as it answered then",
+    "analyst-inference": "reasoning about the evidence, not the target itself",
+  };
+  // An open question's state and how much it matters (REA's unknowns).
+  const STATUS = { open: "Open", investigating: "Being looked into", blocked: "Blocked", contradicted: "Evidence goes against it", resolved: "Answered" };
+  const SEVERITY = { low: "Matters a little", medium: "Matters", high: "Matters a lot", critical: "Critical" };
+  // A tool's plain title, from the catalogue (its own name while the catalogue is not in).
+  function toolTitle(name) { const t = toolInfo(name); return (t && t.title) || String(name || ""); }
+  // A "Details" fold holding REA's own terms: rows of [label, value], a value as text (kept as it is, to copy) or a node.
+  function rawDetails(rows, { summary = "Details", open = false, className = "" } = {}) {
+    const dl = h("dl", { class: "raw-list" });
+    for (const [label, value] of rows) {
+      if (value === undefined || value === null || value === "") continue;
+      dl.append(h("dt", null, label), h("dd", null, value instanceof Node ? value : h("code", null, String(value))));
+    }
+    if (!dl.childElementCount) return null;
+    const det = h("details", { class: `raw${className ? " " + className : ""}` }, h("summary", null, icon("caret", 13), summary), dl);
+    det.open = open;
+    return det;
+  }
+  // A small "?" that says what a term means: on hover, to a screen reader as its name, and in a note when pressed.
+  function meaning(text, label = "What this means") {
+    const b = h("button", { class: "what", type: "button", "aria-label": `${label}: ${text}`, title: text }, "?");
+    b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); toast(text, { kind: "info", timeout: 9000 }); });
+    return b;
   }
 
   // ---------- which finding a step of Claude's recorded ----------
@@ -606,7 +671,8 @@
     h, put, icon, art, tile, addIcons, api, post, on, emit, announce, toast, copy, copyButton,
     dialog: { open: openDialog }, confirm: confirmDialog, store, fmt, state, current, catalog, toolInfo, newRunId,
     runTool, confirmRun, cancelTool, matchScore, setupItems, drawSetup, setupMissing, focusables, visible,
-    CONF, confidenceOf, ladder, confChip, matchSteps, canon, promptTitle,
+    CONF, confidenceOf, ladder, confChip, confTitle, matchSteps, canon, promptTitle, promptArgLabel,
+    words: { providerWords, providerName, AUTHORITY, STATUS, SEVERITY, toolTitle }, rawDetails, meaning,
     // app.js replaces these two once it starts; until then they do the obvious thing.
     refresh: RE.refresh || (() => Promise.resolve()),
     go: RE.go || ((hash) => { location.hash = String(hash || "").replace(/^#/, ""); }),

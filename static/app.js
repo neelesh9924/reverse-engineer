@@ -180,8 +180,9 @@
     renderTop();
   }
   const LEDES = {
-    tools: "Every tool in REA’s catalogue, with a form from its own schema. A result goes to the subject’s findings, as Claude’s do.",
+    tools: "REA’s tools that fit the subject they run on, each said in a line, with a form from its own schema. A result goes to the subject’s findings, as Claude’s do.",
     settings: "REA, Claude Code, Node and the analysis backends, as this PC has them. Kept in data\\settings.json beside the studio.",
+    guide: "How to use the studio and REA: short lessons, what to ask about a website or an Android app, and the words it uses.",
   };
   function renderTop() {
     const page = state.page;
@@ -192,6 +193,7 @@
     let title = APP, markKey = "";
     if (page === "tools") { title = "Tools"; markKey = "tools"; }
     else if (page === "settings") { title = "Settings"; markKey = "settings"; }
+    else if (page === "guide") { title = "Guide"; markKey = "guide"; }
     else if (s) { title = s.name; markKey = kindOf(s).art; }
     setText($("title"), title);
     if (markKey !== titleMarkKey && RE.brand) { titleMarkKey = markKey; put($("titleMark"), markKey ? art(markKey) : null); }
@@ -400,16 +402,20 @@
     const app = $("app");
     app.classList.toggle("on-tools", page === "tools");
     app.classList.toggle("on-settings", page === "settings");
+    app.classList.toggle("on-guide", page === "guide");
     app.classList.toggle("on-empty", empty);
     show($("subjectPage"), page === "subject" && !!s);
     show($("emptyPage"), empty);
     show($("toolsPage"), page === "tools");
     show($("settingsPage"), page === "settings");
+    show($("guidePage"), page === "guide");
     setAttr($("openTools"), "aria-current", page === "tools" ? "page" : null);
     setAttr($("openSettings"), "aria-current", page === "settings" ? "page" : null);
+    setAttr($("openGuide"), "aria-current", page === "guide" ? "page" : null);
     renderAll();
     if (page === "tools") enterTools(tool);
     if (page === "settings") enterSettings(anchor);
+    if (page === "guide") enterGuide(anchor);
     if (page === "subject" && s) RE.store.set("lastSlug", s.slug);
     syncThread();
     if (before !== page || focus) RE.emit("route", { page, slug: state.slug });
@@ -434,6 +440,12 @@
     if (tool && state.page === "tools") {
       try { await RE.tools.openTool(tool); } catch (err) { console.error(err); }
     }
+  }
+
+  async function enterGuide(anchor) {
+    const box = $("guidePage");
+    if (!RE.guide || !RE.guide.render) { put(box, h("p", { class: "lede" }, "The Guide did not load. Reload the window to try again.")); return; }
+    try { await RE.guide.render(box, anchor); } catch (err) { console.error(err); RE.toast("The Guide could not be shown.", { kind: "bad" }); }
   }
 
   async function enterSettings(anchor) {
@@ -479,7 +491,8 @@
   }
 
   // ---------- routing ----------
-  // #<slug> · #~tools · #~tools/<tool> · #~settings · #~settings/<section> · #~new (the dialog, over the current page)
+  // #<slug> · #~tools · #~tools/<tool> · #~settings · #~settings/<section> · #~guide · #~guide/<part> · #~new (the dialog, over
+  // the current page)
   let loaded = false;
   let backHash = "";   // where #~new returns to when its dialog closes
   let newPushed = false;   // the dialog's #~new was pushed from inside the studio (Back undoes it)
@@ -493,6 +506,7 @@
     if (mark === "~new") return { page: "new" };
     if (mark === "~tools" || mark.startsWith("~tools/")) return { page: "tools", tool: mark.slice(7) };
     if (mark === "~settings" || mark.startsWith("~settings/")) return { page: "settings", anchor: mark.slice(10) };
+    if (mark === "~guide" || mark.startsWith("~guide/")) return { page: "guide", anchor: mark.slice(7) };
     return { page: "subject", slug: mark || null };
   }
   function fallbackSlug() {
@@ -762,7 +776,8 @@
       const prompt = m.prompt && m.prompt.name ? h("div", { class: "msg-prompt" }, icon("route", 13),
         h("span", null, "Workflow: ", h("b", null, m.prompt.title || RE.promptTitle(m.prompt.name) || m.prompt.name)),
         Object.entries(m.prompt.arguments || {}).filter(([, v]) => v !== "" && v !== null && v !== undefined)
-          .map(([k, v]) => h("code", null, `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`))) : null;
+          .map(([k, v]) => { const val = typeof v === "string" ? v : JSON.stringify(v);
+            return h("code", { title: `REA’s name: ${k}` }, `${RE.promptArgLabel(m.prompt.name, k)}: ${val}`); })) : null;
       return h("article", { class: "msg user", "aria-label": "You" },
         h("div", { class: "msg-head" }, h("span", { class: "who" }, "You"), timeEl(m.at)),
         prompt, sentFiles(m.files), m.text ? h("div", { class: "bubble" }, m.text) : null);
@@ -820,8 +835,9 @@
     if (!steps.length) return null;
     const list = h("ol", { class: "trail-list" });
     const more = h("button", { class: "btn ghost sm trail-more", type: "button", hidden: true });
-    const box = h("div", { class: "trail" }, h("div", { class: "trail-h", "aria-hidden": "true" }, icon("route", 12), "What Claude ran"), list, more);
-    const t = { box, list, more, m, live, all: false, sig: "" };
+    const raw = h("div", { class: "trail-raw" });   // the calls as REA got them, under Details
+    const box = h("div", { class: "trail" }, h("div", { class: "trail-h", "aria-hidden": "true" }, icon("route", 12), "What Claude ran"), list, more, raw);
+    const t = { box, list, more, raw, m, live, all: false, sig: "" };
     more.addEventListener("click", () => { t.all = !t.all; t.sig = ""; drawTrail(t); });
     trails.add(t);
     drawTrail(t);
@@ -851,27 +867,41 @@
       const e = matched[i];
       const last = !!t.live && t.live.going && i === steps.length - 1 && !e;   // a call still waiting on REA
       const arg = x.tool ? (x.arguments ? firstArg(x.arguments) : x.detail) : x.detail;
-      const what = `${x.tool || x.text}${arg ? ` · ${arg}` : ""}`;
+      // a call by its tool's plain title; the call as REA got it on hover and under the trail's Details
+      const what = `${x.tool ? RE.words.toolTitle(x.tool) : x.text}${arg ? ` · ${arg}` : ""}`;
+      const call = x.tool ? RE.evidence.rawCall(x.tool, x.arguments) : "";
       const level = e && !e.error ? RE.confidenceOf(e) : null;
       const conf = RE.CONF[level] ? level : null;   // a ladder only for a level REA named
       const failed = !!(e && e.error);
       const mark = last ? h("span", { class: "spin", "aria-hidden": "true" })
         : failed ? h("span", { class: "trail-fail", "aria-hidden": "true" }, icon("x", 12))
           : conf ? RE.ladder(conf) : h("span", { class: "trail-none", "aria-hidden": "true" });
-      const said = last ? "running" : failed ? "failed" : conf || (e ? "no confidence given" : x.tool ? "no finding matched" : "");
-      const label = h("span", { class: x.tool ? "mono" : "plain" }, what);
+      const said = last ? "running" : failed ? "failed" : conf ? RE.CONF[conf].word.toLowerCase() : (e ? "REA gave no confidence" : x.tool ? "no finding matched" : "");
+      const label = h("span", { class: x.tool ? "step" : "plain" }, what);
       const when = last && t.live ? h("em", null, RE.fmt.duration(t.live.seconds || 0)) : null;
+      const hover = [said ? `${said[0].toUpperCase()}${said.slice(1)}${conf ? ` (REA: ${RE.CONF[conf].rea})` : ""}` : "", call ? `REA’s call: ${call}` : ""].filter(Boolean).join("\n");
       if (e) {
-        const b = h("button", { class: "trail-row", type: "button", "data-step": String(i), title: `${said}: open its finding`,
+        const b = h("button", { class: "trail-row", type: "button", "data-step": String(i), title: `${hover}\nOpens its finding`,
           "aria-label": `${what}, ${said}: open its finding` }, mark, label, when);
         b.addEventListener("click", () => {
           if (!RE.evidence.reveal(e.id)) RE.toast("That finding isn’t among the ones loaded on the subject’s page.", { kind: "info" });
         });
-        return h("li", { class: `${failed ? "failed" : ""}${last ? " on" : ""}`.trim() || null }, b);
+        return h("li", { class: `${failed ? "failed" : ""}${last ? " on" : ""}`.trim() || null, "data-tool": x.tool || null }, b);
       }
-      return h("li", { class: `${last ? "on" : ""}${x.tool ? "" : " note"}`.trim() || null, title: said || null },
+      return h("li", { class: `${last ? "on" : ""}${x.tool ? "" : " note"}`.trim() || null, title: hover || null, "data-tool": x.tool || null },
         h("span", { class: "trail-row" }, mark, label, when, said && !last ? h("span", { class: "sr-only" }, `, ${said}`) : null));
     }));
+    // Details: every call of the trail as REA got it (its tool's name and arguments), to read or copy
+    const calls = steps.filter((x) => x.tool).map((x) => RE.evidence.rawCall(x.tool, x.arguments));
+    const keepOpen = !!(t.raw.firstChild && t.raw.firstChild.open);
+    const rawFocus = t.raw.contains(document.activeElement);
+    put(t.raw, calls.length ? (() => {
+      const det = h("details", { class: "raw trail-calls" }, h("summary", null, icon("caret", 13), "Details: the calls as REA got them"),
+        h("ol", { class: "raw-calls" }, calls.map((c) => h("li", null, h("code", null, c)))));
+      det.open = keepOpen;
+      return det;
+    })() : null);
+    if (rawFocus && t.raw.querySelector("summary")) t.raw.querySelector("summary").focus({ preventScroll: true });
     if (had) { const again = t.list.querySelector(`[data-step="${had}"]`); if (again) again.focus({ preventScroll: true }); }
     show(t.more, steps.length > TRAIL_SHOWN);
     setText(t.more, t.all ? "Show the last few" : `Show all ${steps.length}`);
@@ -899,8 +929,8 @@
       if (!prompts.length || !box.isConnected) return;
       put(workflows, h("div", { class: "suggest-label", id: "workflowsLabel" }, "REA’s workflows"),
         h("ul", { class: "suggest-list", "aria-labelledby": "workflowsLabel" }, prompts.slice(0, 4).map((p) => h("li", null,
-          h("button", { class: "suggest", type: "button", onclick: () => runWorkflow(p) },
-            h("span", null, icon("route", 13), p.title || p.name), p.description ? h("small", null, p.description) : null)))),
+          h("button", { class: "suggest", type: "button", onclick: () => runWorkflow(p), title: p.plain && p.description ? `REA’s own words: ${p.description}` : null },
+            h("span", null, icon("route", 13), p.title || p.name), p.plain || p.description ? h("small", null, p.plain || p.description) : null)))),
         prompts.length > 4 ? h("button", { class: "btn ghost sm", type: "button", onclick: chooseWorkflow }, `All ${prompts.length} workflows`) : null);
       workflows.hidden = false;
     });
@@ -1105,9 +1135,9 @@
     if (!prompts.length) { RE.toast(cat && cat.ready ? "REA lists no workflows." : "REA isn’t built yet, so it has no workflows.", { kind: "info" }); return; }
     let d = null;
     const list = h("ul", { class: "pick-list" }, prompts.map((p) => h("li", null,
-      h("button", { class: "pick", type: "button", onclick: () => { d.close(); runWorkflow(p); } },
+      h("button", { class: "pick", type: "button", onclick: () => { d.close(); runWorkflow(p); }, title: p.plain && p.description ? `REA’s own words: ${p.description}` : null },
         h("span", { class: "pick-title" }, icon("route", 14), p.title || p.name),
-        p.description ? h("small", null, p.description) : null))));
+        p.plain || p.description ? h("small", null, p.plain || p.description) : null))));
     d = RE.dialog.open({ title: "Start one of REA’s workflows", art: "workflow", wide: true,
       body: [h("p", { class: "modal-text" }, `A workflow is one of REA’s own step-by-step investigations. Claude follows it on ${s.name}.`), list] });
   }
@@ -1602,8 +1632,17 @@
   });
 
   // Actions other modules (the palette, the subject's page) can call.
+  // A question put in a subject's Ask box, for the person to send (the Guide's recipes): its page opens with Ask Claude.
+  function askOn(slug, text) {
+    if (!state.subjects.some((s) => s.slug === slug)) return;
+    assist.drafts.set(slug, String(text || ""));
+    if (!assistOpen) toggleAssist(true);
+    if (state.page === "subject" && state.slug === slug) { fillAsk(String(text || "")); return; }
+    go(enc(slug));
+    setTimeout(() => { if (state.slug === slug && RE.visible($("askText"))) { $("askText").focus(); grow(); } }, 120);
+  }
   RE.shell = { newSubject: () => go("~new"), toggleTheme, toggleAssist: () => toggleAssist(), focusAsk, stopRun, showShortcuts,
-    openEngine, closeEngine, chooseWorkflow, runWorkflow, assistOpen: () => assistOpen };
+    openEngine, closeEngine, chooseWorkflow, runWorkflow, askOn, assistOpen: () => assistOpen };
 
   // ---------- wire up ----------
   for (const [id, name, size] of [
@@ -1632,6 +1671,7 @@
   });
   $("openTools").addEventListener("click", () => go("~tools"));
   $("openSettings").addEventListener("click", () => go("~settings"));
+  $("openGuide").addEventListener("click", () => go("~guide"));
   $("setupFoot").addEventListener("click", () => go("~settings"));
   $("openPalette").addEventListener("click", () => RE.palette && RE.palette.open());
   $("shortcutsBtn").addEventListener("click", showShortcuts);
@@ -1695,7 +1735,7 @@
   const brandIn = import("/static/brand.js").then((mod) => { RE.brand = mod; })
     .catch((err) => console.error("The shared script could not load:", err));
   Promise.all([attachIn, brandIn]).finally(() => {
-    for (const [id, name] of [["newSubject", "found"], ["openTools", "tools"], ["openSettings", "settings"]]) {
+    for (const [id, name] of [["newSubject", "found"], ["openTools", "tools"], ["openSettings", "settings"], ["openGuide", "guide"]]) {
       $(id).prepend(RE.tile(name));
     }
     // Right-click options (brand.js menu) on a subject in the list, a reply of Claude's, and a file waiting to be sent

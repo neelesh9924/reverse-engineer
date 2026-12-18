@@ -22,8 +22,10 @@
       items.push({ group: "Subjects", label: s.name, hint: s.kind === "website" ? s.url : s.path, icon: kindIcon(s.kind),
         keys: `${s.slug} ${s.kind}`, run: () => RE.go(encodeURIComponent(s.slug)), current: st.page === "subject" && st.slug === s.slug });
     }
-    items.push({ group: "Pages", label: "Tools", hint: "Every REA tool, grouped and searchable", icon: "tools", run: () => RE.go("~tools") });
+    items.push({ group: "Pages", label: "Tools", hint: "REA’s tools that fit the subject, each said in a line", icon: "tools", run: () => RE.go("~tools") });
     items.push({ group: "Pages", label: "Settings", hint: "REA, Claude Code, Node and the analysis backends", icon: "settings", run: () => RE.go("~settings") });
+    items.push({ group: "Pages", label: "Guide", hint: "Lessons, what to ask, and the words the studio uses", icon: "doc", keys: "help how learn lessons recipes glossary words",
+      run: () => RE.go("~guide") });
     items.push({ group: "Actions", label: "New subject", hint: "Alt+N", icon: "plus", keys: "add create file website", run: () => shell.newSubject && shell.newSubject() });
     const dark = window.studioTheme && window.studioTheme.resolved() === "dark";
     items.push({ group: "Actions", label: dark ? "Switch to light theme" : "Switch to dark theme", icon: dark ? "sun" : "moon",
@@ -57,7 +59,7 @@
     const out = [];
     for (const cat of (catalog && catalog.categories) || []) {
       for (const t of cat.tools || []) {
-        out.push({ group: "Tools", label: t.title || t.name, hint: t.name, icon: "tools", keys: `${t.name} ${cat.name} ${t.description || ""}`,
+        out.push({ group: "Tools", label: t.title || t.name, hint: t.name, icon: "tools", keys: `${t.name} ${cat.name} ${t.plain || ""} ${t.description || ""}`,
           run: () => RE.go(`~tools/${encodeURIComponent(t.name)}`), tool: true });
       }
     }

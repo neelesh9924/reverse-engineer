@@ -3,10 +3,14 @@
    type lists (["integer","null"]), anyOf with a {"type":"null"} branch, anyOf of enum/const
    strings, allOf patterns, compact-profile objects with no properties, and maps.
 
+   Each field shows a plain label and help line (options.words, from app/catalog.py field_words: written from REA's own
+   description of the field, else the plain reading of its name); its raw name shows on hover and, with REA's own
+   description, under the form's Details. Every check (types, choices, required fields, limits) is the schema's.
+
    RE.forms.shape(spec)   -> a normalised field description (pure; no DOM)
-   RE.forms.build(schema, {prefill, idPrefix, marks, templates, onChange})
+   RE.forms.build(schema, {prefill, idPrefix, marks, templates, onChange, words})
        -> {el, read(), setErrors(errors), focusFirstError(), fill(values, {mark}), reset(),
-           touched(key), controls}
+           touched(key), controls, labels}
    RE.forms.promptDialog(prompt, {slug, prefill}) -> Promise<{name, arguments} | null>
 */
 (() => {
@@ -248,16 +252,20 @@
 
   function makeField(key, spec, required, ctx) {
     const s = shape(spec);
+    // its plain label and help (the raw name and REA's own description stay on hover and under the form's Details)
+    const said = ctx.words && ctx.words[key] && typeof ctx.words[key] === "object" ? ctx.words[key] : null;
+    const name = (said && said.label) || key;
+    const helpText = said ? String(said.help || "") : s.description;
     const id = `${ctx.idPrefix}-${safeId(key)}`;
     const hintId = `${id}-hint`, ruleId = `${id}-rule`, errId = `${id}-err`, markId = `${id}-mark`;
-    const f = { key, shape: s, required, id, touched: false, marked: false, controls: [], focusEl: null };
+    const f = { key, name, shape: s, required, id, touched: false, marked: false, controls: [], focusEl: null };
     const touch = () => { f.touched = true; f.clearError(); if (ctx.onChange) ctx.onChange(key); };
 
     // the main control
     let control;
     let nullBox = null;
     const rules = ruleText(s, required);
-    const describe = [s.description ? hintId : null, rules ? ruleId : null].filter(Boolean);
+    const describe = [helpText ? hintId : null, rules ? ruleId : null].filter(Boolean);
     // A required list left blank is sent as [] (REA's "required" lists are often empty), unless
     // the schema needs at least one item.
     const blank = required && emptyListOk(s) ? { set: true, value: [] } : { set: false };
@@ -382,7 +390,7 @@
 
     // "Send null" for nullable text-like fields (enum/boolean carry null in their select)
     if (s.nullable && s.kind !== "enum" && s.kind !== "boolean") {
-      nullBox = h("input", { type: "checkbox", id: `${id}-null`, "aria-label": `Send null for ${key}` });
+      nullBox = h("input", { type: "checkbox", id: `${id}-null`, "aria-label": `Send null for ${name}` });
       nullBox.addEventListener("change", () => { syncNull(); touch(); if (!nullBox.checked) control.focus(); });
     }
     function syncNull() {
@@ -394,14 +402,15 @@
     const mark = h("span", { class: "f-mark", id: markId, hidden: true });
     const reqMark = required ? h("span", { class: "f-req", "aria-hidden": "true" }, "*") : null;
     const group = s.kind === "multi";
+    const raw = `REA’s name: ${key}`;
     const labelEl = group
-      ? h("legend", { class: "f-label" }, h("span", { class: "f-key" }, key), reqMark, required ? h("span", { class: "sr-only" }, " (required)") : null)
-      : h("label", { class: "f-label", for: id }, h("span", { class: "f-key" }, key), reqMark);
-    const hint = s.description ? h("p", { class: `f-hint${s.description.length > 240 ? " long" : ""}`, id: hintId }, s.description) : null;
+      ? h("legend", { class: "f-label", title: raw }, h("span", { class: "f-name" }, name), reqMark, required ? h("span", { class: "sr-only" }, " (required)") : null)
+      : h("label", { class: "f-label", for: id, title: raw }, h("span", { class: "f-name" }, name), reqMark);
+    const hint = helpText ? h("p", { class: `f-hint${helpText.length > 240 ? " long" : ""}`, id: hintId }, helpText) : null;
     let more = null;
-    if (hint && s.description.length > 240) {
+    if (hint && helpText.length > 240) {
       more = h("button", { class: "f-more-btn", type: "button", "aria-expanded": "false", "aria-controls": hintId,
-        "aria-label": `Show the full description of ${key}` }, "More");
+        "aria-label": `Show the full description of ${name}` }, "More");
       more.addEventListener("click", () => {
         const open = hint.classList.toggle("open");
         more.setAttribute("aria-expanded", String(open));
@@ -413,10 +422,10 @@
     if (s.kind === "json") {
       const tools = [];
       if (f.template) {
-        const b = h("button", { class: "f-mini", type: "button", "aria-label": `Insert an example for ${key}` }, "Insert example");
+        const b = h("button", { class: "f-mini", type: "button", "aria-label": `Insert an example for ${name}` }, "Insert example");
         b.addEventListener("click", async () => {
           if (control.value.trim()) {
-            const ok = await RE.confirm({ title: `Replace ${key}?`, message: "The example replaces what is in this field now.",
+            const ok = await RE.confirm({ title: `Replace ${name}?`, message: "The example replaces what is in this field now.",
               confirmLabel: "Replace" });
             if (!ok) return;
           }
@@ -425,7 +434,7 @@
         });
         tools.push(b);
       }
-      const fmt = h("button", { class: "f-mini", type: "button", "aria-label": `Format the JSON in ${key}` }, "Format");
+      const fmt = h("button", { class: "f-mini", type: "button", "aria-label": `Format the JSON in ${name}` }, "Format");
       fmt.addEventListener("click", () => {
         try { control.value = JSON.stringify(JSON.parse(control.value), null, 2); f.clearError(); }
         catch (e) { f.showError(`Not valid JSON${jsonWhere(e, control.value)}.`); }
@@ -489,7 +498,7 @@
     const props = sch.properties && typeof sch.properties === "object" ? sch.properties : {};
     const required = new Set(Array.isArray(sch.required) ? sch.required : []);
     const ctx = { idPrefix: safeId(options.idPrefix || `form${++counter}`), templates: options.templates || {},
-      onChange: options.onChange || null };
+      onChange: options.onChange || null, words: options.words && typeof options.words === "object" ? options.words : null };
     const keys = Object.keys(props);
     const fields = keys.map((k) => makeField(k, props[k], required.has(k), ctx));
     const byKey = new Map(fields.map((f) => [f.key, f]));
@@ -510,6 +519,14 @@
         h("summary", null, `${optFields.length} optional field${optFields.length === 1 ? "" : "s"}`),
         h("div", { class: "f-fields" }, optFields.map((f) => f.el)));
       pieces.push(moreBox);
+    }
+    // Details: each field's raw name and REA's own description of it, as REA gives them
+    if (fields.length) {
+      const dl = h("dl", { class: "raw-list f-raw-list" });
+      for (const f of fields) {
+        dl.append(h("dt", null, f.name), h("dd", null, h("code", null, f.key), f.shape.description ? h("span", { class: "raw-text" }, f.shape.description) : null));
+      }
+      pieces.push(h("details", { class: "raw f-raw" }, h("summary", null, RE.icon("caret", 13), "Details: REA’s names for these fields"), dl));
     }
     const el = h("div", { class: "f-form" }, pieces);
 
@@ -551,7 +568,7 @@
       for (const e of errors || []) {
         const f = e && e.field ? byKey.get(e.field) : null;
         if (f) f.showError(e.message || "Check this field.");
-        else if (e) general.push(e.field ? `${e.field}: ${e.message}` : e.message);
+        else if (e) general.push(e.field ? `${(byKey.get(e.field) || {}).name || e.field}: ${e.message}` : e.message);
       }
       if (general.length) { formError.textContent = general.join(" "); formError.hidden = false; }
     }
@@ -572,6 +589,7 @@
       el, read, setErrors, focusFirstError, fill, reset,
       touched: (k) => !!(byKey.get(k) && byKey.get(k).touched),
       controls: Object.fromEntries(fields.map((f) => [f.key, f.focusEl])),
+      labels: Object.fromEntries(fields.map((f) => [f.key, f.name])),
       keys,
     };
   }
@@ -589,9 +607,13 @@
     const given = options.prefill || {};
     const prefill = { ...auto, ...given };
     const properties = {};
-    for (const a of args) properties[a.name] = { type: "string", description: a.description || "" };
+    const words = {};
+    for (const a of args) {
+      properties[a.name] = { type: "string", description: a.description || "" };
+      words[a.name] = { label: a.label || a.name, help: a.description || "", plain: !!a.label };
+    }
     const schema = { type: "object", properties, required: args.filter((a) => a.required).map((a) => a.name) };
-    const form = build(schema, { idPrefix: `prompt-${safeId(p.name || "x")}-${++counter}` });
+    const form = build(schema, { idPrefix: `prompt-${safeId(p.name || "x")}-${++counter}`, words });
     form.fill(given);
     form.fill(Object.fromEntries(Object.entries(auto).filter(([k]) => !(k in given) || given[k] === auto[k])), { mark: "from subject" });
 
@@ -627,9 +649,12 @@
       const finish = (value) => { if (!done) { done = true; resolve(value); } };
       const submit = h("button", { class: "btn primary", type: "submit" }, options.submitLabel || "Ask Claude");
       const cancel = h("button", { class: "btn", type: "button" }, "Cancel");
-      const intro = p.description ? h("p", { class: "f-intro" }, p.description) : null;
+      // its plain line, REA's own description under Details
+      const intro = p.plain || p.description ? h("p", { class: "f-intro" }, p.plain || p.description) : null;
+      const own = p.plain && p.description && RE.rawDetails ? RE.rawDetails([["REA’s name", p.name], ["What REA says it does", h("span", { class: "raw-text" }, p.description)]],
+        { summary: "Details: REA’s own words for this workflow" }) : null;
       const note = slug ? null : h("p", { class: "f-intro" }, "Open a subject first: suggestions come from its engine.");
-      const formEl = h("form", { class: "f-dialog-form", novalidate: true }, intro, note,
+      const formEl = h("form", { class: "f-dialog-form", novalidate: true }, intro, own, note,
         args.length ? form.el : h("p", { class: "f-none" }, "This workflow takes no arguments."),
         h("div", { class: "modal-foot" }, cancel, submit));
       let handle = null;

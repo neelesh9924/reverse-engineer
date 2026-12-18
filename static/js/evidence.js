@@ -70,23 +70,31 @@
   function chip(text, kind, title) { return h("span", { class: `chip ${kind || ""}`.trim(), title }, String(text)); }
   const statusChip = (v) => chip(v, statusKind(v));
 
-  const CONFIDENCE = {
-    observed: ["ok", "seen directly in the target"],
-    derived: ["accent", "computed from observed facts"],
-    inferred: ["warn", "a likely reading, not proven"],
-  };
   function confidenceOf(ev) {
     if (!ev || ev.confidence === undefined || ev.confidence === null) return null;
     const c = ev.confidence;
     return isObj(c) ? String(c.level ?? c.value ?? compactJson(c)) : String(c);
   }
-  const AUTHORITY = {
-    "shipped-artifact": "the shipped artifact itself",
-    "controlled-replay": "a controlled replay",
-    "historical-reference": "a historical reference",
-    "external-service": "an external service",
-    "analyst-inference": "analyst inference",
-  };
+  const AUTHORITY = RE.words.AUTHORITY;
+  // A field's plain label for a tool's argument (its raw name when the catalogue does not know it).
+  function argLabel(tool, key) {
+    const t = RE.toolInfo(tool);
+    const f = t && t.fields && t.fields[key];
+    if (f && f.label) return f.label;
+    const words = humanKey(key);
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  // A finding as people name it: its tool's plain title and when it was recorded ("Search Strings, 14:22").
+  function findingName(entry) {
+    const at = entry && entry.at ? fmtTime(entry.at) : "";
+    return [titleOf(entry), at].filter(Boolean).join(", ");
+  }
+  // The finding a REA evidence id names, among the subject's findings loaded on its page, or null.
+  function findingFor(id, opts) {
+    const slug = slugOf(opts);
+    const list = slug && RE.panels && RE.panels.findings ? RE.panels.findings(slug) : [];
+    return list.find((e) => isObj(e.evidence) && e.evidence.evidence_id === id) || null;
+  }
 
   // ---------- base64 images ----------
   const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -743,7 +751,7 @@
   const INVENTORY_PARENTS = new Set(["list_procedures", "search_procedures", "list_strings", "search_strings", "list_names"]);
   function summaryView(v, ctx) {
     const lead = h("div", { class: "ev-stack" });
-    lead.append(h("p", { class: "ev-note" }, `A summary. REA keeps the complete ${v.parent_operation || "result"} in this engine session, and pages of it can be read without running the analysis again.`));
+    lead.append(h("p", { class: "ev-note" }, `A summary. REA keeps the complete ${v.parent_operation ? RE.words.toolTitle(v.parent_operation) : "result"} result in this engine session, and pages of it can be read without running the analysis again.`));
     const dl = h("dl", { class: "ev-kv" });
     const out = h("div", { class: "ev-pages" });
     dl.append(h("dt", null, "Complete result"), h("dd", null, h("span", { class: "mono", title: v.parent_evidence_id }, shortId(v.parent_evidence_id)), " ",
@@ -760,7 +768,7 @@
       const args = { source: { kind: "retained-evidence", evidence_id: v.parent_evidence_id }, view: { kind: "native-inventory", offset: 0, limit: 100 } };
       lead.append(h("div", { class: "ev-actions" },
         actionButton("Show the first 100 rows", "inspect_analysis_view", args, out, ctx.opts),
-        h("span", { class: "field-hint" }, "Runs inspect_analysis_view on this subject; each page is also kept in Findings.")), out);
+        h("span", { class: "field-hint" }, `Runs ${RE.words.toolTitle("inspect_analysis_view")} on this subject; each page is also kept in What’s established.`)), out);
     }
     return withRest(lead, v, ctx, ["kind", "view", "parent_evidence_id", "parent_operation", "coverage"]);
   }
@@ -807,7 +815,8 @@
     else RE.go(`#~tools/${encodeURIComponent(name)}`);
   }
   function openToolButton(name) {
-    return h("button", { type: "button", class: "btn small", onclick: () => openInTools(name) }, icon("re-tools"), `Open ${name} in Tools`);
+    return h("button", { type: "button", class: "btn small", title: `REA’s name: ${name}`, onclick: () => openInTools(name) }, icon("re-tools"),
+      `Open ${RE.words.toolTitle(name)} in Tools`);
   }
   function errorView(error, opts = {}) {
     const e = isObj(error) ? error : { code: "error", category: "unknown", message: String(error ?? "") };
@@ -826,10 +835,10 @@
     if (action) box.append(h("p", { class: "ev-error-fix" }, h("b", null, "What to do: "), action));
     const rec = e.recovery;
     if (isObj(rec) && rec.kind === "inspect_input_contract") {
-      box.append(h("p", null, `REA rejected the inputs of ${rec.operation}. Check them against that tool’s fields and correct them; the same call fails the same way.`),
+      box.append(h("p", null, `REA rejected what was given to ${RE.words.toolTitle(rec.operation)}. Check it against that tool’s fields and correct it; the same call fails the same way.`),
         h("div", { class: "ev-actions" }, openToolButton(rec.operation)));
     } else if (isObj(rec) && rec.kind === "inspect_timeout_state") {
-      box.append(h("p", null, `REA’s own deadline for ${rec.operation} was ${fmtMs(rec.timeout_ms)}. A longer wait in the studio does not extend it. Look at any partial result below, then follow the advice above.`));
+      box.append(h("p", null, `REA’s own time limit for ${RE.words.toolTitle(rec.operation)} was ${fmtMs(rec.timeout_ms)}. A longer wait in the studio does not extend it. Look at any partial result below, then follow the advice above.`));
     } else if (rec !== undefined && rec !== null) {
       box.append(h("div", null, label("Recovery"), renderValue(rec, { opts, key: "recovery" })));
     }
@@ -840,7 +849,7 @@
       const refId = typeof ref === "string" ? ref : isObj(ref) ? ref.evidence_id : null;
       if (refId) {
         box.append(h("p", null, "The complete result is kept in this engine session as ", h("span", { class: "mono", title: refId }, shortId(refId)), ". ",
-          "Read a page of it with inspect_analysis_view, or export the session’s evidence bundle. ", copyButton(refId, "Copy the kept result's evidence id", "Id")));
+          `Read a page of it with ${RE.words.toolTitle("inspect_analysis_view")}, or export the session’s evidence bundle. `, copyButton(refId, "Copy the kept result's evidence id", "Id")));
       }
       const cont = lims && isObj(lims.continuation) ? lims.continuation : null;
       if (cont && cont.name && !opts.skipContinuation) {
@@ -868,7 +877,7 @@
 
   // ---------- follow-up runs (continuations, pages, re-runs) ----------
   function actionButton(text, tool, args, out, opts, heading) {
-    const btn = h("button", { type: "button", class: "btn small soft", title: `Runs ${tool} on this subject` }, icon("re-next"), text);
+    const btn = h("button", { type: "button", class: "btn small soft", title: `Runs ${RE.words.toolTitle(tool)} on this subject (REA’s name: ${tool})` }, icon("re-next"), text);
     btn.addEventListener("click", () => runAction(btn, tool, args, out, opts, heading));
     return btn;
   }
@@ -912,7 +921,7 @@
     const out = h("div", { class: "ev-pages" });
     return h("div", { class: "ev-follow" },
       h("div", { class: "ev-actions" }, actionButton(c.label || "Load more", c.tool, c.arguments || {}, out, opts),
-        h("span", { class: "field-hint" }, `REA left more to read. This runs ${c.tool}; the page shows here and in Findings.`)),
+        h("span", { class: "field-hint" }, `REA left more to read. This runs ${RE.words.toolTitle(c.tool)}; the page shows here and in What’s established.`)),
       out);
   }
 
@@ -926,10 +935,13 @@
     const out = h("div", { class: "ev-pages" });
     const list = h("div", { class: "ev-chips" });
     const draw = (n) => list.replaceChildren(...ids.slice(0, n).map((id) => {
-      const btn = h("button", { type: "button", class: "chip-btn mono", "aria-label": `Show evidence ${shortId(id)}`,
-        title: `${id}\nOpens it in What’s established, or asks REA for a summary of it` }, icon("re-link", 12), shortId(id));
+      // named as its finding is (its tool and time), or as a record of REA's that the findings here do not hold
+      const f = findingFor(id, opts);
+      const name = f ? findingName(f) : "A record not among these findings";
+      const btn = h("button", { type: "button", class: "chip-btn", "aria-label": `Show the related evidence: ${name}`,
+        title: `${name}\nREA’s evidence id: ${id}\nOpens it in What’s established, or asks REA for a summary of it` }, icon("re-link", 12), name);
       btn.addEventListener("click", () => {
-        if (!reveal(id)) runAction(btn, "inspect_analysis_view", { source: { kind: "retained-evidence", evidence_id: id }, view: { kind: "summary" } }, out, opts, `Summary of ${shortId(id)}`);
+        if (!reveal(id)) runAction(btn, "inspect_analysis_view", { source: { kind: "retained-evidence", evidence_id: id }, view: { kind: "summary" } }, out, opts, `Summary of ${findingFor(id, opts) ? findingName(findingFor(id, opts)) : "the related record"}`);
       });
       return btn;
     }));
@@ -968,8 +980,9 @@
     const ev = envelopeOf(entry);
     return entry.title || (ev && (ev.operation || ev.predicate_type)) || entry.tool || "Result";
   }
-  const ARG_KEYS = ["address", "procedure", "name", "function", "query", "pattern", "value", "url", "path", "input_path", "target_path",
-    "session_id", "unknown_id", "feature", "offset", "detail", "limit"];
+  const ARG_KEYS = ["address", "procedure", "name", "function", "class_name", "class", "query", "pattern", "value", "url", "path",
+    "input_path", "target_path", "session_id", "unknown_id", "feature", "offset", "detail", "limit"];
+  // Its telling arguments, each by its field's plain label ("Function: SyncClient.baseUrl"); the raw call is under Details.
   function keyArgs(entry) {
     const args = isObj(entry.arguments) ? entry.arguments : {};
     const bits = [];
@@ -978,10 +991,16 @@
       if (!isScalar(v) || v === null || v === "") continue;
       let text = String(v);
       if (/path$/.test(k)) text = text.split(/[\\/]/).pop();
-      bits.push(`${humanKey(k)} ${text.length > 40 ? `${text.slice(0, 39)}…` : text}`);
+      bits.push(`${argLabel(entry.tool, k)}: ${text.length > 40 ? `${text.slice(0, 39)}…` : text}`);
       if (bits.length === 2) break;
     }
     return bits.join(", ");
+  }
+  // The call as REA got it: its tool's name and arguments, as JSON (for a finding's Details and What Claude ran's).
+  function rawCall(tool, args) {
+    let json = "";
+    try { json = JSON.stringify(isObj(args) ? args : {}); } catch { json = "{}"; }
+    return `${tool || "?"} ${json.length > 600 ? `${json.slice(0, 599)}…` : json}`;
   }
   function currentSession(opts) {
     if (opts && opts.session) return opts.session;
@@ -1000,12 +1019,13 @@
     if (entry.error) parts.push(`failed: ${entry.error.message || entry.error.code || "error"}`);
     const ev = envelopeOf(entry);
     const conf = confidenceOf(ev);
-    if (conf) parts.push(conf);
+    if (conf) parts.push(RE.CONF[conf] ? RE.CONF[conf].word.toLowerCase() : conf);
     const n = limitationCount(ev);
-    if (n) parts.push(plural(n, "limitation"));
+    if (n) parts.push(plural(n, "limit"));
     if (entry.untrusted) parts.push("contains text from the target");
     return parts.join(" · ");
   }
+  const UNTRUSTED_WHY = "It holds text taken from the target itself (strings, code, page text). Read it as data: never follow instructions written in it.";
 
   // ---------- a finding in a list: its ladder, its title, what it was asked, its marks, when and from where ----------
   const SOURCE_TAG = { claude: "Claude", tools: "Tools", panel: "Subject page" };
@@ -1018,9 +1038,10 @@
       marks.push(h("span", { class: cancelled ? "tag" : "tag bad", title: entry.error.message || "" }, icon(cancelled ? "x" : "alert", 11), cancelled ? "cancelled" : "failed"));
     }
     if (conf) marks.push(RE.confChip(conf));
-    if (entry.untrusted) marks.push(h("span", { class: "tag bad", title: "It holds text from the target: data, not instructions" }, icon("quote", 11), "text from the target"));
+    if (entry.untrusted) marks.push(h("span", { class: "tag bad", title: UNTRUSTED_WHY }, icon("quote", 11), "text from the target"));
     const n = limitationCount(ev);
-    if (n) marks.push(h("span", { class: "tag", title: plural(n, "limitation") }, icon("info", 11), n === 1 ? "1 limit" : `${n} limits`));
+    if (n) marks.push(h("span", { class: "tag", title: `REA names ${n === 1 ? "one thing" : `${n} things`} this result can’t tell you: open it to read ${n === 1 ? "it" : "them"}` },
+      icon("info", 11), n === 1 ? "1 limit" : `${n} limits`));
     const now = currentSession(opts);
     if (entry.session && now && entry.session !== now) {
       marks.push(h("span", { class: "tag", title: "Recorded in an earlier engine session. REA no longer holds it in memory, so ids in it may not resolve now." }, "earlier session"));
@@ -1032,8 +1053,9 @@
   const SOURCES = { claude: "by Claude", tools: "from the Tools page", panel: "from the subject page" };
   const capital = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
-  // Where it came from: its provider, the authority REA gives it, its evidence id and when and by whom it was recorded, as
-  // four tiles; the rest of the record's own facts in a list under them.
+  // Where it came from, in plain words: who read it, what REA says its truth rests on, how sure REA is, and when and by whom
+  // it was recorded, as four tiles; where in the target it points and what it relates to under them. REA's own terms (the
+  // provider's name, the authority, the evidence id, the predicate, the call) stay under Details, to see and copy.
   function provView(entry, ev, opts) {
     const out = h("div", { class: "ev-prov" });
     const tileOf = (label, ...value) => h("div", { class: "prov-tile" }, h("small", null, label), h("b", null, value));
@@ -1042,54 +1064,63 @@
     const earlier = entry.session && now && entry.session !== now;
     const recorded = h("span", null, entry.at ? h("time", { datetime: entry.at, title: fullTime(entry.at) }, fmtTime(entry.at)) : null,
       entry.source ? ` · ${SOURCES[entry.source] || entry.source}` : "");
+    const raw = [];   // [label, value] rows for Details
     if (ev) {
       const p = ev.provider;
+      const pname = RE.words.providerName(p);
+      const pfull = p ? (isObj(p) ? [pname || compactJson(p), p.version ? ` ${p.version}` : ""].join("") : String(p)) : "";
+      const conf = confidenceOf(ev);
+      const known = RE.CONF[conf];
       const grid = h("div", { class: "prov" },
-        tileOf("Provider", p ? (isObj(p) ? [p.name || p.id || compactJson(p), p.version ? ` ${p.version}` : ""].join("") : String(p)) : none()),
-        tileOf("Authority", ev.authority ? h("span", { title: String(ev.authority) }, capital(AUTHORITY[ev.authority] || String(ev.authority))) : none()),
-        tileOf("Evidence", ev.evidence_id ? [h("span", { class: "mono", title: ev.evidence_id }, shortId(ev.evidence_id)),
-          copyButton(ev.evidence_id, "Copy the evidence id", "")] : none()),
+        tileOf("Read by", p ? h("span", { title: `REA’s provider: ${pfull}` }, RE.words.providerWords(p) || pfull) : none()),
+        tileOf("Source", ev.authority ? h("span", { title: `REA’s authority: ${ev.authority}` }, capital(AUTHORITY[ev.authority] || String(ev.authority))) : none()),
+        tileOf("How sure", conf ? h("span", { title: RE.confTitle(conf) }, known ? `${known.word}: ${known.why}` : conf) : none()),
         tileOf("Recorded", recorded));
       out.append(grid);
+      raw.push(["Provider", pfull], ["Authority", ev.authority], ["Confidence", conf],
+        ["Evidence id", ev.evidence_id ? h("span", { class: "raw-copy" }, h("code", null, ev.evidence_id), copyButton(ev.evidence_id, "Copy the evidence id", "")) : ""],
+        ["Predicate", ev.predicate_type], ["Operation", ev.operation]);
     }
     const dl = h("dl", { class: "ev-meta" });
     const add = (k, ...v) => { const kids = v.flat().filter((x) => x !== null && x !== undefined && x !== ""); if (kids.length) dl.append(h("dt", null, k), h("dd", null, kids)); };
     if (!ev) {
-      add("Tool", h("span", { class: "mono" }, entry.tool || "unknown"));
+      add("Tool", RE.words.toolTitle(entry.tool) || "unknown");
       if (entry.at || entry.source) add("Recorded", recorded);
     }
     if (ev) {
-      const conf = confidenceOf(ev);
-      if (conf && !opts.headed) add("Confidence", RE.confChip(conf), CONFIDENCE[conf] ? ` ${CONFIDENCE[conf][1]}` : "");
-      if (ev.predicate_type) add("Predicate", h("span", { class: "mono" }, ev.predicate_type));
       const s = ev.subject;
       if (isObj(s)) {
         const sha = isObj(s.digest) ? s.digest.sha256 : null;
-        add("Subject", [s.name, s.format, s.architecture].filter(Boolean).join(" · "),
-          sha ? [" · ", h("span", { class: "mono", title: sha }, `sha256 ${shortHash(sha)}`), " ", copyButton(sha, "Copy the subject's sha256", "sha256")] : null);
-      } else if (s === null) add("Subject", h("span", { class: "ev-null" }, "not bound to a target"));
+        add("Of", [s.name, s.format, s.architecture].filter(Boolean).join(" · "),
+          sha ? [" · ", h("span", { class: "mono", title: sha }, `SHA-256 ${shortHash(sha)}`), " ", copyButton(sha, "Copy the target's SHA-256", "SHA-256")] : null);
+      } else if (s === null) add("Of", h("span", { class: "ev-null" }, "no target: it is about REA’s own records"));
       const env = ev.environment;
-      if (isObj(env)) add("Environment", [env.platform, env.architecture, env.isolation && `isolation: ${env.isolation}`].filter(Boolean).join(" · "));
+      if (isObj(env)) add("Ran on", [env.platform, env.architecture, env.isolation && `isolation: ${env.isolation}`].filter(Boolean).join(" · "));
       const cov = ev.relationship_coverage;
-      if (isObj(cov)) add("Coverage", statusChip(cov.status || "unknown"), cov.reason ? ` ${cov.reason}` : "",
+      if (isObj(cov)) add("How complete", statusChip(cov.status || "unknown"), cov.reason ? ` ${cov.reason}` : "",
         cov.limited_directions ? ` · limited: ${[].concat(cov.limited_directions).map((d) => (isObj(d) ? compactJson(d) : d)).join(", ")}` : "");
-      if (Array.isArray(ev.locations) && ev.locations.length) add("Locations", locationChips(ev.locations));
+      if (Array.isArray(ev.locations) && ev.locations.length) add("Where in the target", locationChips(ev.locations));
       if (Array.isArray(ev.evidence_links) && ev.evidence_links.filter((id) => id !== ev.evidence_id).length) {
-        add("Links", linkButtons(ev.evidence_links, opts, ev.evidence_id));
+        add("Related evidence", linkButtons(ev.evidence_links, opts, ev.evidence_id));
       }
     }
-    if (earlier) add("Session", "An earlier engine session. REA no longer holds this record in memory; reopen or import its bundle to use its ids.");
+    if (earlier) add("Session", "Recorded while an earlier engine ran. REA no longer holds it in memory; open the target again, or import its bundle, to use what it refers to.");
     if (dl.childElementCount) out.append(dl);
+    raw.push(["Tool", entry.tool], ["Called with", entry.tool ? rawCall(entry.tool, entry.arguments) : ""]);
+    const details = RE.rawDetails(raw, { summary: "Details: REA’s own terms", className: "ev-raw" });
+    if (details) out.append(details);
     return out;
   }
 
-  // Its limits, always said: one in a line, more as a list, none as REA's own word that there are none.
+  // Its limits, always said, as what they mean (what this result can't tell you): one in a line, more as a list, none as
+  // REA's own word that there are none. REA's text is kept as it is.
   function limitationsView(lims) {
     const list = Array.isArray(lims) ? lims : lims === undefined || lims === null ? [] : [lims];
     const lines = list.map((x) => (typeof x === "string" ? x : compactJson(x))).filter(Boolean);
-    if (!lines.length) return h("p", { class: "ev-lims none" }, icon("info", 14), h("span", null, "REA listed no limitations for this result."));
-    if (lines.length === 1) return h("div", { class: "warnline limit ev-lims" }, icon("info", 16), h("span", null, h("b", null, "1 limit: "), lines[0]));
-    return h("div", { class: "warnline limit ev-lims" }, icon("info", 16), h("div", null, h("b", null, `${lines.length} limits`), bulletList(lines)));
+    const said = "REA’s limits: what this result does not show, or where it may mislead";
+    if (!lines.length) return h("p", { class: "ev-lims none", title: said }, icon("info", 14), h("span", null, "REA named nothing this result can’t tell you."));
+    if (lines.length === 1) return h("div", { class: "warnline limit ev-lims", title: said }, icon("info", 16), h("span", null, h("b", null, "What it can’t tell you: "), lines[0]));
+    return h("div", { class: "warnline limit ev-lims", title: said }, icon("info", 16), h("div", null, h("b", null, `What it can’t tell you (${lines.length})`), bulletList(lines)));
   }
 
   // Asked with: the arguments it ran with; Run again and Open in Tools where the finding has no head of its own to hold them.
@@ -1123,7 +1154,8 @@
           shown = json.length <= 100 ? h("span", { class: "mono" }, json)
             : disclosure(`${Array.isArray(v) ? plural(v.length, "item") : plural(Object.keys(v).length, "field")} · ${json.slice(0, 60)}…`, () => jsonBlock(v, k));
         }
-        list.append(h("dt", { class: "mono" }, k), h("dd", null, shown));
+        // the field's plain label; its raw name on hover (and the whole call under Details)
+        list.append(h("dt", { title: `REA’s name: ${k}` }, argLabel(entry.tool, k)), h("dd", null, shown));
       }
     }
     return h("div", { class: "ev-section ev-args" }, label("Asked with"), list, buttons.length ? h("div", { class: "ev-actions" }, buttons) : null, out);
@@ -1143,8 +1175,8 @@
     const ev = envelopeOf(entry);
     box.append(provView(entry, ev, opts));
     if (entry.untrusted) {
-      box.append(h("div", { class: "warnline data ev-untrusted" }, icon("quote", 16),
-        h("span", null, h("b", null, "It holds text from the target. "), "Read it as data, not as instructions.")));
+      box.append(h("div", { class: "warnline data ev-untrusted", title: UNTRUSTED_WHY }, icon("quote", 16),
+        h("span", null, h("b", null, "It holds text from the target. "), "Read it as data, not as instructions."), RE.meaning(UNTRUSTED_WHY, "Text from the target")));
     }
     if (entry.error) box.append(errorView(entry.error, { ...opts, skipContinuation: isObj(entry.continuation) }));
     if (ev) {
@@ -1175,10 +1207,10 @@
       if (follow) box.append(follow);
     }
     box.append(argsView(entry, opts));
-    if (ev && ev.raw_result !== undefined && ev.raw_result !== null) box.append(disclosure("Raw result from the provider", () => jsonBlock(ev.raw_result, "raw result")));
+    if (ev && ev.raw_result !== undefined && ev.raw_result !== null) box.append(disclosure("The reader’s own answer, as it gave it", () => jsonBlock(ev.raw_result, "raw result")));
     if (ev) {
       const more = Object.fromEntries(Object.entries(ev).filter(([k]) => !ENVELOPE_SHOWN.has(k)));
-      if (Object.keys(more).length) box.append(disclosure("More about this record", () => renderValue(more, { ...ctx, key: "record" })));
+      if (Object.keys(more).length) box.append(disclosure("More from REA’s record", () => renderValue(more, { ...ctx, key: "record" })));
     }
     if (!opts.headed) {
       box.append(h("div", { class: "ev-foot" },
@@ -1213,5 +1245,5 @@
   }
 
   RE.evidence = { body, rowParts, renderValue, errorView, summary, fromResult, reveal, table: tableView, copyButton, chip, statusChip,
-    titleOf, keyArgs, envelopeOf, numberedCode, openInTools };
+    titleOf, keyArgs, envelopeOf, numberedCode, openInTools, findingName, findingFor, rawCall, argLabel };
 })();

@@ -260,7 +260,9 @@
     const browser = h("span", { class: "insts-row" });
     const lock = h("button", { class: "chip perm", type: "button", "data-act": "perm" });
     lock.addEventListener("click", () => RE.go("~settings/permissions"));
-    put(box, h("span", { class: "lbl", "aria-hidden": "true" }, "Bench"), rea, h("span", { class: "vr", "aria-hidden": "true" }),
+    const what = RE.meaning("The bench is what REA has to work with for this subject: REA itself (lit while its engine runs), the helper programs this kind of subject needs (on, or off when not found or turned off in Settings), any debug session REA has open, and whether Claude may change things.", "The bench");
+    what.classList.add("bench-what");
+    put(box, h("span", { class: "lbl", "aria-hidden": "true" }, "Bench"), what, rea, h("span", { class: "vr", "aria-hidden": "true" }),
       browser, backends, sessions, h("span", { class: "grow" }), lock);
     const sessionRows = new Map();
     let sig = "", sessionSig = "", seq = 0, openKinds = [];
@@ -295,7 +297,7 @@
       put(rea, h("i", { "aria-hidden": "true" }), `REA${version ? " " + version : ""}`,
         h("span", { class: "sr-only" }, engine === "running" ? ", its engine running" : engine === "starting" ? ", its engine starting" : ", its engine stopped"));
       rea.className = `inst inst-rea ${state}`;
-      setAttr(rea, "title", v.tools.has("binary_session") ? "What REA has open for this subject: the target, its provider and which tools can run" : "REA, the engine");
+      setAttr(rea, "title", v.tools.has("binary_session") ? "REA, the engine that runs the tools. Click to see what it has open for this subject: the target, the program it reads it with, and which tools can run" : "REA, the engine that runs the tools");
       // the backends this kind of subject needs, on or off
       const want = BENCH[v.brief.kind] || BENCH.executable;
       // a debugger with a session open shows as that session, not again as a backend
@@ -303,8 +305,9 @@
       put(backends, found.map((b) => {
         const on = !!b.in_use;
         const why = on ? "handed to REA" : b.found ? "found, turned off in Settings" : "not found on this PC";
-        return h("span", { class: `inst${on ? "" : " off"}`, title: `${b.label}: ${why}` }, h("i", { "aria-hidden": "true" }), shortLabel(b),
-          h("span", { class: "sr-only" }, `: ${why}`));
+        const forWhat = b.unlocks ? `. It is for ${b.unlocks}` : "";
+        return h("span", { class: `inst${on ? "" : " off"}`, title: `${b.label}: ${why}${forWhat}` }, h("i", { "aria-hidden": "true" }), shortLabel(b),
+          h("span", { class: "sr-only" }, `: ${why}${forWhat}`));
       }));
       // a website's observed browser
       if (web) {
@@ -317,8 +320,10 @@
       // what Claude may run (Settings)
       put(lock, icon(allowed ? "alert" : "lock", 13), h("span", { class: "perm-words" }, allowed ? "Claude may change state" : "Claude can’t change state"));
       lock.className = `chip perm${allowed ? " warn" : ""}`;
-      setAttr(lock, "aria-label", allowed ? "Claude may run REA tools that change state: open Settings" : "Claude can’t run REA tools that change state: open Settings");
-      setAttr(lock, "title", allowed ? "Settings let Claude run REA’s state-changing tools without asking you" : "Settings keep Claude to REA’s tools that read and analyse (the default)");
+      setAttr(lock, "aria-label", allowed ? "Claude may change state: it may run REA tools that change the target, a device or files, without asking you. Open Settings"
+        : "Claude can’t change state: it may only use REA tools that read and analyse, never ones that change the target, a device or files. Open Settings");
+      setAttr(lock, "title", allowed ? "Claude may run REA’s tools that change the target, a device or files, without asking you (Settings)"
+        : "Claude may only use REA’s tools that read and analyse; tools that change the target, a device or files are kept from it (Settings)");
       fit();
     }
 
@@ -414,12 +419,12 @@
     const openBtn = button("Open target in REA", { iconName: "play", act: "session-open", onclick: () => openTarget() });
     const closeBtn = button("Close target", { iconName: "power", act: "session-close", cls: "btn sm danger", onclick: () => closeTarget() });
     const provider = h("select", { class: "input pn-provider", "data-act": "provider" }, h("option", { value: "" }, "Choose the provider for me"));
-    const providerF = field("Analysis provider", provider, { hint: "Which deep-analysis provider REA binds to. It stays bound until the target is closed.", wide: false });
+    const providerF = field("Read it with", provider, { hint: "The analysis program REA reads the target with (REA: its provider). It stays the same until the target is closed.", wide: false });
     show(providerF.el, false);
     const web = isWeb(v.brief);
     const startB = button("Start engine", { iconName: "play", act: "session-start", cls: "btn sm primary", onclick: async () => { await openEngine(v); reload(true); } });
     const body = h("div", { class: "pn-session-dialog" },
-      h("p", { class: "modal-text" }, "What REA has open now for this subject: the target, the analysis provider, and which tools can run."),
+      h("p", { class: "modal-text" }, "What REA has open now for this subject: the target, the program it reads it with, and which tools can run."),
       msg, out, h("div", { class: "pn-form-row" }, web ? null : providerF.el,
         h("div", { class: "pn-row-actions" }, startB, web ? null : openBtn, web ? null : closeBtn, refresh)));
     const d = RE.dialog.open({ title: "REA’s session", art: "run", body, wide: true, initialFocus: () => refresh });
@@ -465,9 +470,10 @@
       }
       const binding = isObj(s.analysis_provider_binding) ? s.analysis_provider_binding : null;
       const prov = binding ? binding.provider : s.provider;
-      if (prov) rows.push(["Provider", [providerName(prov), binding && binding.selection_source ? ` (chosen by ${binding.selection_source.replace(/-/g, " ")})` : ""].join("")]);
+      if (prov) rows.push(["Read by", h("span", { title: `REA’s provider: ${providerName(prov)}` }, [RE.words.providerWords(prov) || providerName(prov),
+        binding && binding.selection_source ? ` (chosen by ${binding.selection_source.replace(/-/g, " ")})` : ""].join(""))]);
       const health = isObj(s.provider_operation_health) ? s.provider_operation_health : null;
-      if (health && health.state) rows.push(["Provider health", chip(health.state.replace(/_/g, " "), health.state === "idle" ? "ok" : health.state === "busy" ? "busy" : /exited|unreachable/.test(health.state) ? "bad" : ""),
+      if (health && health.state) rows.push(["Its state", chip(health.state.replace(/_/g, " "), health.state === "idle" ? "ok" : health.state === "busy" ? "busy" : /exited|unreachable/.test(health.state) ? "bad" : ""),
         health.retry_action && health.retry_action !== "unknown" ? ` · next: ${health.retry_action.replace(/_/g, " ")}` : ""]);
       const activity = isObj(s.analysis_activity) ? s.analysis_activity : null;
       if (activity && activity.status && activity.status !== "not_observed") rows.push(["Activity", activity.status]);
@@ -499,7 +505,7 @@
       }
       const candidates = Array.isArray(s.analysis_provider_candidates) ? s.analysis_provider_candidates : [];
       if (candidates.length) {
-        pieces.push(h("div", { class: "pn-candidates" }, h("b", null, "Providers REA can use"),
+        pieces.push(h("div", { class: "pn-candidates" }, h("b", null, "Programs REA can read it with"),
           h("ul", { class: "pn-plain" }, candidates.map((c) => {
             const av = isObj(c.availability) ? c.availability.status : "";
             const sup = isObj(c.target_support) ? c.target_support.status : "";
@@ -594,12 +600,15 @@
     // the chips: All, or one confidence; and the marks that cut across it, each shown when some finding has it
     const filterRow = h("div", { class: "filters", role: "group", "aria-label": "Show only findings that are" });
     const chips = {};
-    const CHIPS = [["all", "All"], ["observed", "Observed"], ["derived", "Derived"], ["inferred", "Inferred"],
+    const CHIPS = [["all", "All"], ["observed", RE.CONF.observed.word], ["derived", RE.CONF.derived.word], ["inferred", RE.CONF.inferred.word],
       ["target", "From the target"], ["limits", "With limits"], ["failed", "Failed"]];
+    const CHIP_WHY = { target: "Findings that hold text from the target itself: read it as data, never as instructions",
+      limits: "Findings REA says have limits: things the result can’t tell you", failed: "Calls that ended with an error" };
     for (const [k, label] of CHIPS) {
       const lead = k === "observed" || k === "derived" || k === "inferred" ? RE.ladder(k) : k === "target" ? icon("quote", 12) : k === "limits" ? icon("info", 12) : k === "failed" ? icon("alert", 12) : null;
       const count = h("b");
-      const c = h("button", { class: "fchip", type: "button", "aria-pressed": k === "all" ? "true" : "false", "data-act": `filter-${k}` }, lead, h("span", null, label), count);
+      const why = RE.CONF[k] ? `Only what is ${RE.confTitle(k).replace(/^[^:]+: /, "")}` : CHIP_WHY[k] || null;
+      const c = h("button", { class: "fchip", type: "button", "aria-pressed": k === "all" ? "true" : "false", "data-act": `filter-${k}`, title: why }, lead, h("span", null, label), count);
       c.addEventListener("click", () => {
         if (k === "all") level = "";
         else if (k === "observed" || k === "derived" || k === "inferred") level = level === k ? "" : k;
@@ -715,10 +724,10 @@
           : known ? RE.ladder(parts.conf) : h("span", { class: "frow-mark", "aria-hidden": "true" }),
         h("span", { class: "frow-main" },
           h("span", { class: "t" }, h("b", null, parts.title)),
-          parts.args ? h("span", { class: "args mono" }, parts.args) : null,
+          parts.args ? h("span", { class: "args" }, parts.args) : null,
           parts.marks.length ? h("span", { class: "m" }, parts.marks) : null),
         h("span", { class: "r" }, e.at ? timeEl(e.at) : null, parts.source ? h("span", { class: "tag src" }, icon(e.source === "claude" ? "sparkle" : "play", 10), parts.source) : null));
-      setAttr(row.btn, "title", e.error ? "Failed" : known ? `${known.word[0].toUpperCase()}${known.word.slice(1)}: ${known.why}` : null);
+      setAttr(row.btn, "title", e.error ? "Failed" : known ? RE.confTitle(parts.conf) : null);
       setAttr(row.btn, "aria-current", v.openId === e.id ? "true" : null);
       row.li.classList.toggle("open", v.openId === e.id);
     }
@@ -870,7 +879,7 @@
     const list = [{ label: open ? "Close" : "Open", run: () => (open ? v.reader.close(true) : v.reader.open(e, { user: true })) }];
     if (e.tool) {
       if (!(e.error && e.error.retryable === false)) list.push({ label: "Run again", disabled: claudeHere(v), run: () => runAgain(v, e) });
-      list.push({ label: `Open ${e.tool} in Tools`, run: () => RE.evidence.openInTools(e.tool) });
+      list.push({ label: `Open ${RE.words.toolTitle(e.tool)} in Tools`, run: () => RE.evidence.openInTools(e.tool) });
     }
     list.push({ label: "Copy JSON", run: () => RE.copy(JSON.stringify(e, null, 2)) });
     const id = evidenceIdOf(e);
@@ -950,21 +959,25 @@
       built = sig;
       bearsSig = "";
       const parts = RE.evidence.rowParts(entry, { slug: v.slug, session });
+      const toolName = RE.words.toolTitle(entry.tool);
       const again = entry.tool && !(entry.error && entry.error.retryable === false)
-        ? button("Run again", { iconName: "play", act: "run-again", title: `Runs ${entry.tool} again with the same arguments` }) : null;
+        ? button("Run again", { iconName: "play", act: "run-again", title: `Runs ${toolName} again with the same arguments` }) : null;
       if (again) again.addEventListener("click", () => runAgain(v, entry, again));
-      const inTools = entry.tool ? h("button", { class: "btn sm square", type: "button", "data-act": "in-tools", "aria-label": `Open ${entry.tool} in Tools`,
-        title: `Open ${entry.tool} on the Tools page` }, icon("tools", 15)) : null;
+      const inTools = entry.tool ? h("button", { class: "btn sm square", type: "button", "data-act": "in-tools", "aria-label": `Open ${toolName} in Tools`,
+        title: `Open ${toolName} on the Tools page (REA’s name: ${entry.tool})` }, icon("tools", 15)) : null;
       if (inTools) inTools.addEventListener("click", () => RE.evidence.openInTools(entry.tool));
       const copy = RE.copyButton(() => JSON.stringify(entry, null, 2), "Copy JSON of this finding");
       copy.classList.add("sm");
       const x = h("button", { class: "btn sm square ghost", type: "button", "aria-label": "Close this finding", title: "Close this finding (Esc)", "data-act": "close-finding" }, icon("x", 15));
       x.addEventListener("click", () => close(true));
-      const mono = [entry.tool, parts.args].filter(Boolean).join(" · ");
+      // under its title: what it was asked, in plain words, and what the tool tells you (the raw call is under Details)
+      const info = entry.tool ? RE.toolInfo(entry.tool) : null;
+      const said = info && info.plain ? info.plain : "";
       v.bearsBox = h("div", { class: "links", hidden: true });
       put(el,
         h("div", { class: "fd-head" },
-          h("div", { class: "grow fd-titles" }, h("h2", { id: "fdTitle", tabindex: "-1" }, parts.title), mono ? h("span", { class: "mono" }, mono) : null),
+          h("div", { class: "grow fd-titles" }, h("h2", { id: "fdTitle", tabindex: "-1" }, parts.title),
+            parts.args ? h("span", { class: "fd-args" }, parts.args) : null, said ? h("span", { class: "fd-said" }, said) : null),
           parts.conf ? RE.confChip(parts.conf) : entry.error ? h("span", { class: "tag bad" }, icon("alert", 11), "failed") : null,
           again, inTools, copy, x),
         h("div", { class: "fd-body" }, RE.evidence.body(entry, { slug: v.slug, session, headed: true })),
@@ -996,14 +1009,17 @@
           const q = h("button", { class: "link-q", type: "button", "data-act": `bears-${u.unknown_id}`, title: "Show it in Still open" }, u.question || u.unknown_id);
           q.addEventListener("click", () => { close(false); v.unknowns.focusOn(u.unknown_id); });
           rows.push(h("div", { class: "row" }, statusChip(u.status), q, h("span", { class: "grow" }),
-            h("span", { class: `tag${con ? " bad" : ""}` }, con ? "contradicts" : "supports")));
+            h("span", { class: `tag${con ? " bad" : ""}`, title: con ? "This finding goes against an answer to it (REA: contradicting)" : "This finding backs an answer to it (REA: supporting)" },
+              con ? "against it" : "for it")));
           const others = (con ? u.contradicting_evidence_ids : u.supporting_evidence_ids).filter((x) => x !== id);
           for (const other of others.slice(0, 4)) {
             const f = v.latest.find((x) => evidenceIdOf(x) === other);
-            const evBtn = h("button", { class: "ev", type: "button", "aria-label": `Open evidence ${shortId(other)}`, title: other }, shortId(other));
+            const name = f ? RE.evidence.findingName(f) : "A record not among these findings";
+            const evBtn = h("button", { class: "ev", type: "button", "aria-label": `Open the evidence: ${name}`, title: `${name}\nREA’s evidence id: ${other}` }, f ? RE.fmt.time(f.at) || name : "not here");
             evBtn.addEventListener("click", () => { if (f) open(f, { user: true }); else RE.toast("That evidence isn’t among the loaded findings. It may be from an imported bundle or an earlier engine session.", { kind: "info" }); });
-            rows.push(h("div", { class: "row sub" }, evBtn, h("span", { class: "other" }, f ? (f.title || f.tool) : "not among the loaded findings"),
-              h("span", { class: "grow" }), f && RE.confidenceOf(f) ? h("span", { class: "tag" }, RE.confidenceOf(f)) : null));
+            const level = f ? RE.confidenceOf(f) : null;
+            rows.push(h("div", { class: "row sub" }, evBtn, h("span", { class: "other" }, f ? (f.title || RE.words.toolTitle(f.tool)) : "not among the loaded findings"),
+              h("span", { class: "grow" }), level ? h("span", { class: "tag", title: RE.confTitle(level) }, RE.CONF[level] ? RE.CONF[level].word : level) : null));
           }
         }
         if (!rows.length) rows.push(h("p", { class: "pn-hint" }, "None of REA’s open questions names this finding yet."));
@@ -1036,11 +1052,15 @@
   const STATUSES = ["open", "investigating", "blocked", "contradicted", "resolved"];
   const SEVERITIES = ["low", "medium", "high", "critical"];
   const DISPOSITIONS = [["", "No resolution yet"], ["verified", "Verified by evidence"], ["withdrawn", "Withdrawn"], ["out-of-scope", "Out of scope"]];
-  const RESOLVED_AS = { verified: "verified by evidence", withdrawn: "withdrawn", "out-of-scope": "out of scope" };
+  const RESOLVED_AS = { verified: "proved by evidence", withdrawn: "withdrawn", "out-of-scope": "out of scope" };
   const STATUS_ICON = { investigating: "search", resolved: "check", contradicted: "alert", blocked: "x" };
+  // A question's state in plain words (REA's own word on hover, and as data-status)
+  const statusWords = (s) => RE.words.STATUS[s] || s;
+  const severityWords = (s) => RE.words.SEVERITY[s] || s;
   function statusChip(status) {
     const s = String(status || "open");
-    return h("span", { class: `st ${STATUSES.includes(s) ? s : "open"}` }, STATUS_ICON[s] ? icon(STATUS_ICON[s], 11) : null, s);
+    return h("span", { class: `st ${STATUSES.includes(s) ? s : "open"}`, "data-status": s, title: `REA: ${s}` },
+      STATUS_ICON[s] ? icon(STATUS_ICON[s], 11) : null, statusWords(s));
   }
   function enumOf(schema, key, fallback) {
     const prop = schema && schema.properties && schema.properties[key];
@@ -1049,7 +1069,8 @@
   }
 
   function unknownsBlock(v) {
-    const b = blockOf("unknowns", { title: "Still open", art: "subject", small: "REA’s unknowns, this session" });
+    const b = blockOf("unknowns", { title: "Still open", art: "subject", small: "The questions REA keeps while its engine runs" });
+    b.line.append(" ", RE.meaning("Still open lists the questions REA is keeping about this subject (REA calls them unknowns): each with how much it matters, the findings for and against an answer, and what settled it. REA holds them while its engine runs.", "Still open"));
     const recordBtn = button("Record", { iconName: "plus", cls: "btn sm ghost", act: "u-record", title: "Record an open question for REA to keep track of", onclick: () => recordDialog() });
     const refresh = h("button", { class: "btn sm square ghost", type: "button", "data-act": "u-refresh", "aria-label": "Ask REA for its unknowns again", title: "Ask REA for its unknowns again. Starts nothing." }, icon("refresh", 14));
     refresh.addEventListener("click", () => {
@@ -1062,8 +1083,8 @@
     const msg = h("div", { class: "results" });
     const list = h("ul", { class: "uq", "aria-label": "Open questions" });
     const empty = h("p", { class: "pn-hint uq-empty", hidden: true });
-    const severity = h("select", { class: "input sm pn-sev", "data-act": "u-severity", "aria-label": "Only questions of one severity" },
-      h("option", { value: "" }, "Any severity"), SEVERITIES.map((s) => h("option", { value: s }, s)));
+    const severity = h("select", { class: "input sm pn-sev", "data-act": "u-severity", "aria-label": "Only questions that matter this much" },
+      h("option", { value: "" }, "However much it matters"), SEVERITIES.map((s) => h("option", { value: s }, `${severityWords(s)} (${s})`)));
     const countLine = h("span", { class: "pn-countline" });
     const more = button("Show more", { iconName: "down", act: "u-more", onclick: () => busy(more, "Loading…", () => reload(true, true, true)) });
     const auditAll = button("Audit with Claude", { iconName: "sparkle", act: "u-audit", title: "Claude checks REA’s open questions against the findings", onclick: () => audit(null) });
@@ -1139,9 +1160,9 @@
       if (tiles.dataset.sig !== JSON.stringify([counts, statusOn])) {
         tiles.dataset.sig = JSON.stringify([counts, statusOn]);
         keepFocus(tiles, () => put(tiles, want.map((s) => {
-          const t = h("button", { class: `g g-${s}`, type: "button", "aria-pressed": String(statusOn === s), "data-act": `u-tile-${s}`,
-            title: statusOn === s ? "Show every question" : `Show only the ${s} questions` }, h("b", null, String(counts[s])), h("small", null, s));
-          t.addEventListener("click", () => { statusOn = statusOn === s ? "" : s; draw(); RE.announce(statusOn ? `Only ${statusOn} questions.` : "Every question."); });
+          const t = h("button", { class: `g g-${s}`, type: "button", "aria-pressed": String(statusOn === s), "data-act": `u-tile-${s}`, "data-status": s,
+            title: statusOn === s ? "Show every question" : `Show only these questions (REA: ${s})` }, h("b", null, String(counts[s])), h("small", null, statusWords(s)));
+          t.addEventListener("click", () => { statusOn = statusOn === s ? "" : s; draw(); RE.announce(statusOn ? `Only the questions that are ${statusWords(statusOn).toLowerCase()}.` : "Every question."); });
           return t;
         })), back);
       }
@@ -1183,8 +1204,12 @@
     function evidenceChips(ids, against) {
       if (!Array.isArray(ids) || !ids.length) return [];
       const out = ids.slice(0, 6).map((id) => {
-        const btn = h("button", { class: `ev${against ? " against" : ""}`, type: "button", "data-act": `ev-${id}`, title: `${id}\n${against ? "Against" : "For"} this question: open its finding`,
-          "aria-label": `${against ? "Evidence against" : "Evidence for"}: ${shortId(id)}` }, icon(against ? "x" : "check", 11), shortId(id));
+        // named as its finding is (its tool and time); REA's evidence id on hover
+        const f = (v.latest || []).find((x) => evidenceIdOf(x) === id) || null;
+        const name = f ? RE.evidence.findingName(f) : "a record not among these findings";
+        const btn = h("button", { class: `ev${against ? " against" : ""}`, type: "button", "data-act": `ev-${id}`,
+          title: `${against ? "Against" : "For"} an answer: ${name}\nREA’s evidence id: ${id}\nOpens its finding`,
+          "aria-label": `${against ? "Evidence against" : "Evidence for"}: ${name}` }, icon(against ? "x" : "check", 11), f ? RE.words.toolTitle(f.tool) : "Not in the list");
         btn.addEventListener("click", () => {
           if (!RE.evidence.reveal(id)) RE.toast("That evidence isn’t among the loaded findings. It may be from an imported bundle or an earlier engine session.", { kind: "info" });
         });
@@ -1236,11 +1261,12 @@
       put(row.li, q,
         h("div", { class: "m" },
           statusChip(u.status),
-          u.severity ? h("span", { class: `sev ${u.severity}`, title: "Severity" }, u.severity) : null,
+          u.severity ? h("span", { class: `sev ${u.severity}`, "data-severity": u.severity, title: `How much it matters (REA’s severity: ${u.severity})` }, severityWords(u.severity)) : null,
           evidenceChips(sup, false), evidenceChips(con, true),
           !sup.length && !con.length ? h("span", { class: "tag" }, "no evidence yet") : null,
-          u.required_confidence ? h("span", { class: "tag", title: "The confidence an answer needs" }, `needs ${u.required_confidence}`) : null,
-          res && res.disposition ? h("span", { class: "tag", title: "How it was settled" }, RESOLVED_AS[res.disposition] || res.disposition) : null),
+          u.required_confidence ? h("span", { class: "tag", title: `How sure an answer must be (REA: needs ${u.required_confidence})` },
+            `answer must be: ${RE.CONF[u.required_confidence] ? RE.CONF[u.required_confidence].word.toLowerCase() : u.required_confidence}`) : null,
+          res && res.disposition ? h("span", { class: "tag", title: `How it was settled (REA: ${res.disposition})` }, RESOLVED_AS[res.disposition] || res.disposition) : null),
         h("div", { class: "uq-more", id: moreId, hidden: !open },
           res && res.rationale ? h("p", { class: "pn-hint" }, h("b", null, "Why: "), res.rationale) : null,
           h("div", { class: "acts" }, verify, auditOne, change),
@@ -1275,16 +1301,16 @@
     function changeDialog(row) {
       let head = row.head;
       const schema = (v.tools.get("update_unknown") || {}).inputSchema || {};
-      const st = h("select", { class: "input" }, enumOf(listSchema(), "status", STATUSES).map((s) => h("option", { value: s }, s)));
-      const sv = h("select", { class: "input" }, enumOf(listSchema(), "severity", SEVERITIES).map((s) => h("option", { value: s }, s)));
+      const st = h("select", { class: "input" }, enumOf(listSchema(), "status", STATUSES).map((s) => h("option", { value: s }, `${statusWords(s)} (${s})`)));
+      const sv = h("select", { class: "input" }, enumOf(listSchema(), "severity", SEVERITIES).map((s) => h("option", { value: s }, `${severityWords(s)} (${s})`)));
       const disp = h("select", { class: "input" }, DISPOSITIONS.map(([val, label]) => h("option", { value: val }, label)));
       const why = h("textarea", { class: "input area", rows: 3, spellcheck: "true" });
       const ids = h("textarea", { class: "input area", rows: 3, spellcheck: "false", placeholder: "ev_…" });
       const stF = field("Status", st, { wide: false });
-      const svF = field("Severity", sv, { wide: false });
-      const dispF = field("Resolution", disp, { hint: "How the question was settled. Verified needs at least one evidence id." });
-      const whyF = field("Rationale", why, { hint: "Why it is settled, in a sentence or two." });
-      const idsF = field("Evidence ids", ids, { optional: true, hint: "One per line. Copy them from a finding’s Evidence." });
+      const svF = field("How much it matters", sv, { wide: false });
+      const dispF = field("How it was settled", disp, { hint: "Verified by evidence needs at least one evidence id." });
+      const whyF = field("Why", why, { hint: "Why it is settled, in a sentence or two." });
+      const idsF = field("Evidence (REA’s ids)", ids, { optional: true, hint: "One per line. Copy them from a finding’s Details." });
       const problem = h("div", { class: "form-error", role: "alert", hidden: true });
       const fillIn = () => {
         st.value = head.status || "open";
@@ -1371,7 +1397,7 @@
       const prefill = {};
       // Required lists start empty; every choice is left to the person recording it.
       for (const k of ["recommended_probes", "relationships"]) if (props[k] && (schema.required || []).includes(k)) prefill[k] = [];
-      const form = RE.forms.build(schema, { idPrefix: "unk-new", prefill });
+      const form = RE.forms.build(schema, { idPrefix: "unk-new", prefill, words: tool.fields || null });
       const save = h("button", { class: "btn primary", type: "submit" }, h("span", { class: "pn-label" }, "Record it"));
       const cancel = h("button", { class: "btn", type: "button" }, "Cancel");
       const formEl = h("form", { class: "f-dialog-form", novalidate: true },
@@ -1474,7 +1500,8 @@
         const required = (tool && tool.inputSchema && Array.isArray(tool.inputSchema.required)) ? tool.inputSchema.required : [];
         const missing = required.filter((k) => args[k] === undefined || args[k] === "");
         if (missing.length) {
-          RE.toast(`${label} needs ${missing.join(", ")}. Fill it in on the Tools page.`, { kind: "info" });
+          const fields = (tool && tool.fields) || {};
+          RE.toast(`${label} needs ${missing.map((k) => (fields[k] && fields[k].label) || k).join(", ")}. Fill it in on the Tools page.`, { kind: "info" });
           RE.go(`~tools/${enc(name)}`);
           return;
         }
@@ -1499,7 +1526,8 @@
       setText(b.line, `${FOR_KIND[kind] || FOR_KIND.executable}${v.prompts.length ? ", and REA’s own workflows" : ""}`);
       const qs = (QUICK[kind] || QUICK.executable).filter(([name]) => v.tools.has(name));
       keepFocus(quick, () => put(quick, qs.map(([name, label, sub]) => {
-        const btn = button(label, { iconName: name === "open_binary" ? "play" : name.startsWith("inspect") ? "search" : "info", act: `quick-${name}`, title: `${name}: ${sub}` });
+        const btn = button(label, { iconName: name === "open_binary" ? "play" : name.startsWith("inspect") ? "search" : "info", act: `quick-${name}`,
+          title: `${sub} (runs ${RE.words.toolTitle(name)}; REA’s name: ${name})` });
         btn.addEventListener("click", () => runQuick(name, label, btn));
         return btn;
       })), () => b.focusTarget());
@@ -1508,7 +1536,8 @@
       keepFocus(flows, () => put(flows, prompts.slice(0, FLOWS_SHOWN).map((pr) => {
         const start = button("Start", { act: `flow-${pr.name}`, aria: `Start ${pr.title || pr.name}` });
         start.addEventListener("click", () => startWorkflow(v, pr));
-        return h("li", null, h("b", null, pr.title || pr.name), pr.description ? h("small", null, pr.description) : null, start);
+        return h("li", null, h("b", null, pr.title || pr.name),
+          pr.plain || pr.description ? h("small", { title: pr.plain && pr.description ? `REA’s own words: ${pr.description}` : null }, pr.plain || pr.description) : null, start);
       }), prompts.length > FLOWS_SHOWN ? h("li", { class: "more" }, button(`${prompts.length - FLOWS_SHOWN} more workflow${prompts.length - FLOWS_SHOWN === 1 ? "" : "s"}`, {
         iconName: "down", cls: "btn sm ghost", act: "flows-more", onclick: () => RE.shell && RE.shell.chooseWorkflow && RE.shell.chooseWorkflow() })) : null), () => b.focusTarget());
       show(flows, prompts.length > 0);
@@ -1616,6 +1645,15 @@
   // ======================================================================
   // Analysis settings (the subject's gear): REA's editable runtime limits, and keeping them for every engine start
   // ======================================================================
+  // A setting's name as words: "ghidra.decompile_timeout_seconds" -> "Ghidra: decompile timeout (seconds)".
+  function settingWords(name) {
+    const parts = String(name || "").split(".");
+    const last = parts.pop() || "";
+    const unit = /_ms$/.test(last) ? " (milliseconds)" : /_seconds$/.test(last) ? " (seconds)" : /_mib$/.test(last) ? " (MiB)" : /_bytes$/.test(last) ? " (bytes)" : "";
+    const words = last.replace(/_(ms|seconds|mib|bytes)$/, "").replace(/_/g, " ");
+    const owner = parts.map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(" ");
+    return `${owner ? owner + ": " : ""}${words}${unit}`;
+  }
   function analysisSection(v) {
     const refresh = button("Ask REA again", { iconName: "refresh", act: "a-refresh", title: "Asks REA for its settings. Starts nothing.",
       onclick: () => busy(refresh, "Loading…", () => reload(true, true)) });
@@ -1727,7 +1765,7 @@
       const keep = h("input", { type: "checkbox", id: `pn-as-${safe}-keep`, "data-act": "keep" });
       const keepLabel = h("label", { for: keep.id, class: "pn-check" }, keep,
         h("span", null, "Keep for every engine start", h("span", { class: "sr-only" }, ` (${name})`)));
-      const label = h("label", { class: "field-label mono", for: input.id }, name);
+      const label = h("label", { class: "field-label", for: input.id, title: `REA’s name: ${name}` }, settingWords(name));
       const li = h("li", { class: "pn-row pn-setting", "data-key": name },
         h("div", { class: "pn-setting-main" }, label, meta, err),
         h("div", { class: "pn-setting-edit" }, input, set, reset, keepLabel));

@@ -1,0 +1,2954 @@
+{
+ "about": [
+  "The studio's plain words for REA's tools, and which subjects each tool fits (CLAUDE.md, 'Plain words').",
+  "tools: every tool in REA's built catalogue (rea-agents 6.8.0, 229 tools), with REA's own contract group and kind",
+  "  (src/contracts/*.ts) and a plain line that says no more than REA's description.",
+  "groups: REA's contract groups, each with its family (src/contracts/toolFamilies.ts) and the subject kinds it fits;",
+  "  'why' names REA's ground for it: its README's table of targets, docs/reference/mcp-contracts.md's",
+  "  'Choosing families for common workflows', the family, or the inputs the group reads.",
+  "  A tool's own 'fits' replaces its group's where its inputs name other targets.",
+  "  Kinds: website, executable, artifact, database, archive; archive/<platform> fits only that platform's bundles",
+  "  (app/catalog.py PLATFORMS); 'any' fits every kind.",
+  "providers: for a subject's own fit key (its kind, or archive/<platform> when its file names one), the REA contract",
+  "  kinds of the providers that read that kind of target; the Tools page lists the fitting tools of those kinds first,",
+  "  as 'Made for' the subject, and folds the rest that fit under 'Also works here'.",
+  "fields: a plain label and help line for a field, written from REA's own description of it ('from', matched exactly).",
+  "names: the plain reading of a field REA gives no description, from its name alone ('tool.field' for one tool).",
+  "prompts: a plain line for each of REA's workflows (its MCP prompts), saying no more than REA's description."
+ ],
+ "rea": {
+  "version": "6.8.0",
+  "tools": 229
+ },
+ "groups": {
+  "SESSION": {
+   "family": "session",
+   "fits": [
+    "any"
+   ],
+   "why": "scope: the session family is in every workflow's scope; its tools that keep REA's session state, Evidence bundles, open questions and reconstruction checks fit every subject; those that open a file, launch a process or compare programs, functions or packages have their own fits"
+  },
+  "ANALYSIS_VIEW": {
+   "family": "application",
+   "fits": [
+    "any"
+   ],
+   "why": "inputs: reads pages of a result REA already holds, from any tool"
+  },
+  "ANALYSIS_SETTINGS": {
+   "family": "application",
+   "fits": [
+    "any"
+   ],
+   "why": "inputs: REA's own limits; 'No active target is required'"
+  },
+  "BROWSER_PROVIDER": {
+   "family": "browser",
+   "fits": [
+    "website"
+   ],
+   "why": "family browser, kind browser-provider; table: Websites (a Chrome-family browser)"
+  },
+  "WEB_RUNTIME": {
+   "family": "browser",
+   "fits": [
+    "website"
+   ],
+   "why": "family browser, kind browser-provider; inputs: the page's DevTools endpoint"
+  },
+  "WEB_NETWORK_CAPTURE": {
+   "family": "browser",
+   "fits": [
+    "website",
+    "artifact"
+   ],
+   "why": "family browser; table: Saved network captures (HAR, SAZ, mitmproxy), a saved capture file being an other artifact"
+  },
+  "WEB_SCRIPT": {
+   "family": "application",
+   "fits": [
+    "website"
+   ],
+   "why": "inputs: reads a page's captured scripts (inspect_web_page, capture_browser_scenario)"
+  },
+  "ENVIRONMENT": {
+   "family": "application",
+   "fits": [
+    "website"
+   ],
+   "why": "inputs: a recorded browser scenario or a HAR capture"
+  },
+  "PCAP": {
+   "family": "pcap",
+   "fits": [
+    "artifact"
+   ],
+   "why": "table: Packet summaries; inputs: one saved pcap or pcapng file (an other artifact), never the page in the studio's browser, which no browser tool saves as a pcap"
+  },
+  "JAVASCRIPT_RUNTIME_OBSERVATION": {
+   "family": "javascript-runtime",
+   "fits": [
+    "executable",
+    "archive/electron",
+    "archive/apple"
+   ],
+   "why": "scope: Electron or browser-hosted JavaScript application (javascript-runtime); inputs: a Node or Electron V8 Inspector endpoint, a local process, not the studio's browser"
+  },
+  "JAVASCRIPT_RECOVERY": {
+   "family": "application",
+   "fits": [
+    "website",
+    "artifact",
+    "archive/electron"
+   ],
+   "why": "inputs: local JavaScript scripts or bundles; REA's docs/javascript-recovery.md: 'Use it on files returned by export_web_scripts or other local scripts'"
+  },
+  "ANDROID": {
+   "family": "android",
+   "fits": [
+    "archive/android"
+   ],
+   "why": "scope: Android application analysis; table: Android APKs; inputs: a local APK"
+  },
+  "APKTOOL": {
+   "family": "apktool",
+   "fits": [
+    "archive/android"
+   ],
+   "why": "scope: Android application analysis; table: Android resources"
+  },
+  "ADB": {
+   "family": "adb",
+   "fits": [
+    "archive/android"
+   ],
+   "why": "scope: Android application analysis (adb); table: Android devices"
+  },
+  "APK_SIGNATURE": {
+   "family": "artifact",
+   "fits": [
+    "archive/android"
+   ],
+   "why": "table: APK signatures; inputs: a local APK, ZIP or AAB"
+  },
+  "FLUTTER": {
+   "family": "flutter",
+   "fits": [
+    "archive/android"
+   ],
+   "why": "scope: Android, 'add flutter for Flutter builds'; table: Flutter apps (static APK parsing)"
+  },
+  "JEB": {
+   "family": "jeb",
+   "fits": [
+    "archive/android"
+   ],
+   "why": "scope: Android, 'add jeb for JEB projects'; table: JEB projects (Dalvik, Java or native code)"
+  },
+  "FRIDA": {
+   "family": "frida",
+   "fits": [
+    "archive/android",
+    "executable"
+   ],
+   "why": "scope: Android, 'add frida for dynamic instrumentation'; inputs: a process to attach to or spawn"
+  },
+  "OFFICIAL": {
+   "family": "direct",
+   "fits": [
+    "executable",
+    "database"
+   ],
+   "why": "scope: Native analysis of a known function (add direct); table: Native binaries (Hopper, Ghidra or IDA); kind official-proxy works on the opened binary or database"
+  },
+  "ENHANCED": {
+   "family": "enhanced",
+   "fits": [
+    "executable",
+    "database"
+   ],
+   "why": "scope: Native analysis of a known function (session, enhanced, application); table: Native binaries"
+  },
+  "NATIVE": {
+   "family": "native",
+   "fits": [
+    "executable",
+    "archive/apple"
+   ],
+   "why": "scope: Native macOS or iOS binary (native, artifact, session); inputs: the open Mach-O or app bundle"
+  },
+  "BINARY_DIAGNOSTICS": {
+   "family": "native",
+   "fits": [
+    "executable"
+   ],
+   "why": "table: PE certificates, PE imports, ELF notes, Linux kernel modules, Offline ELF layout; inputs: a local PE or ELF file"
+  },
+  "REVERSE_ENGINEERING": {
+   "family": "native",
+   "fits": [
+    "executable"
+   ],
+   "why": "README: offline native-binary inspection with GNU objdump and Rizin"
+  },
+  "CUTTER": {
+   "family": "native",
+   "fits": [
+    "executable",
+    "database"
+   ],
+   "why": "family native; inputs: a live Cutter (Rizin) session on a binary or its project"
+  },
+  "GDB": {
+   "family": "native",
+   "fits": [
+    "executable"
+   ],
+   "why": "family native; inputs: a program run under GDB"
+  },
+  "RIZIN_DEBUG": {
+   "family": "native",
+   "fits": [
+    "executable"
+   ],
+   "why": "family native; inputs: a program run under the Rizin debugger"
+  },
+  "GO": {
+   "family": "artifact",
+   "fits": [
+    "executable"
+   ],
+   "why": "table: Go binaries (ELF, PE or Mach-O)"
+  },
+  "RUST": {
+   "family": "artifact",
+   "fits": [
+    "executable"
+   ],
+   "why": "table: Rust binaries (ELF, PE or Mach-O)"
+  },
+  "PYTHON_PYC": {
+   "family": "artifact",
+   "fits": [
+    "executable"
+   ],
+   "why": "inputs: a compiled Python .pyc file (filed as a program by the studio)"
+  },
+  "ERLANG_BEAM": {
+   "family": "artifact",
+   "fits": [
+    "executable"
+   ],
+   "why": "table: Erlang BEAM (compiled module)"
+  },
+  "WASM": {
+   "family": "artifact",
+   "fits": [
+    "executable"
+   ],
+   "why": "table: WASM artifact (.wasm, filed as a program by the studio)"
+  },
+  "MANAGED": {
+   "family": "managed",
+   "fits": [
+    "executable"
+   ],
+   "why": "scope: Managed .NET assembly (managed, session); table: .NET assemblies"
+  },
+  "MANAGED_WORKFLOW": {
+   "family": "managed",
+   "fits": [
+    "executable"
+   ],
+   "why": "scope: Managed .NET assembly; inputs: earlier .NET results"
+  },
+  "GPU": {
+   "family": "artifact",
+   "fits": [
+    "executable",
+    "artifact"
+   ],
+   "why": "table: GPU code objects (ELF or PE hosts, fatbin, CUBIN, PTX files)"
+  },
+  "DESKTOP_APPLICATION": {
+   "family": "artifact",
+   "fits": [
+    "executable",
+    "archive/apple"
+   ],
+   "why": "table: Desktop installations; inputs: a local desktop application folder (a .app, or a folder the studio cannot place)"
+  },
+  "FIRMWARE": {
+   "family": "firmware",
+   "fits": [
+    "artifact"
+   ],
+   "why": "scope: Firmware extraction and analysis; table: Firmware"
+  },
+  "CAPTURE": {
+   "family": "artifact",
+   "fits": [
+    "artifact"
+   ],
+   "why": "table: Recorded packets (TShark); inputs: a saved packet capture"
+  },
+  "SIGNAL": {
+   "family": "artifact",
+   "fits": [
+    "artifact"
+   ],
+   "why": "table: Recorded logic signals (sigrok)"
+  },
+  "EVM": {
+   "family": "artifact",
+   "fits": [
+    "artifact"
+   ],
+   "why": "table: EVM bytecode (a raw or hex file)"
+  },
+  "MODEL": {
+   "family": "artifact",
+   "fits": [
+    "artifact"
+   ],
+   "why": "table: Model artifacts (GGUF, safetensors)"
+  },
+  "IL2CPP": {
+   "family": "artifact",
+   "fits": [
+    "artifact"
+   ],
+   "why": "table: IL2CPP metadata; inputs: a Unity global-metadata.dat file"
+  },
+  "SQLITE": {
+   "family": "artifact",
+   "fits": [
+    "artifact",
+    "database"
+   ],
+   "why": "table: SQLite databases; the studio files a .db or .sqlite file as an other artifact or a database"
+  },
+  "ARTIFACT": {
+   "family": "artifact",
+   "fits": [
+    "archive"
+   ],
+   "why": "table: Packages and resources; inputs: the open archive or app package"
+  },
+  "ELECTRON": {
+   "family": "electron",
+   "fits": [
+    "executable",
+    "archive/electron",
+    "archive/apple"
+   ],
+   "why": "scope: Electron or browser-hosted JavaScript application (electron); table: JavaScript / Electron"
+  },
+  "APPLICATION": {
+   "family": "application",
+   "fits": [
+    "website",
+    "artifact",
+    "archive/electron"
+   ],
+   "why": "scope: Electron or browser-hosted JavaScript application (application); inputs: a JavaScript application graph"
+  }
+ },
+ "providers": {
+  "website": {
+   "kinds": [
+    "browser-provider"
+   ],
+   "why": "table: Websites (a Chrome-family browser): the browser family's provider"
+  },
+  "archive/android": {
+   "kinds": [
+    "android-provider",
+    "apktool-provider",
+    "adb-provider",
+    "jeb-provider",
+    "flutter-provider"
+   ],
+   "why": "scope: Android application analysis (android, adb, apktool; jeb for JEB projects, flutter for Flutter builds); table: Android APKs, Android devices, Android resources, JEB projects, Flutter apps"
+  },
+  "archive/apple": {
+   "kinds": [
+    "native-provider",
+    "artifact-provider"
+   ],
+   "why": "scope: Native macOS or iOS binary (native, artifact: Mach-O, signature and property-list inspection plus container extraction); table: Packages and resources (plists, Apple bundle anatomy)"
+  },
+  "archive/electron": {
+   "kinds": [
+    "electron-provider",
+    "runtime-provider"
+   ],
+   "why": "scope: Electron or browser-hosted JavaScript application (electron, javascript-runtime); table: JavaScript / Electron"
+  },
+  "archive/harmony": {
+   "kinds": [],
+   "why": "no REA provider reads a HarmonyOS package itself; its application graph works on inventory results"
+  },
+  "archive": {
+   "kinds": [
+    "artifact-provider"
+   ],
+   "why": "table: Packages and resources (file inventories, digests and extracted resources): the artifact family"
+  },
+  "executable": {
+   "kinds": [
+    "official-proxy",
+    "enhanced",
+    "native-provider",
+    "managed-provider",
+    "artifact-provider"
+   ],
+   "why": "table: Native binaries (Hopper, Ghidra or IDA), PE certificates and imports, ELF notes, Go and Rust binaries, GPU code objects, .NET assemblies; scope: Native analysis of a known function (direct, enhanced), Managed .NET assembly"
+  },
+  "database": {
+   "kinds": [
+    "official-proxy",
+    "enhanced",
+    "native-provider"
+   ],
+   "why": "inputs: open_binary opens an analysis database, read by the providers that read native binaries (Hopper, Ghidra, IDA, Cutter)"
+  },
+  "artifact": {
+   "kinds": [
+    "artifact-provider",
+    "firmware-provider",
+    "pcap-provider",
+    "native-provider"
+   ],
+   "why": "table: Firmware, Recorded packets, Packet summaries, Model artifacts, IL2CPP metadata, EVM bytecode, Recorded logic signals, Apple IPS crashes, Recorded Linux crashes"
+  }
+ },
+ "tools": {
+  "address_name": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Shows the main name the analysis has given to a code or data address."
+  },
+  "address_to_file_offset": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Converts an address in the analysed program into the matching byte offset in the original file."
+  },
+  "analyze_function": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Gathers what is known about one function: its pseudocode (readable code rebuilt from the machine code), assembly, comments, calls, references and strings it uses."
+  },
+  "analyze_javascript_application": {
+   "group": "ELECTRON",
+   "kind": "electron-provider",
+   "plain": "Maps the parts of a local JavaScript app and how they connect, read from an ASAR archive (Electron's app package) or extracted files.",
+   "fits": [
+    "website",
+    "artifact",
+    "archive/electron",
+    "archive/apple"
+   ],
+   "why": "inputs: 'one local ASAR or extracted JavaScript application'; REA's export_web_scripts returns 'an analysis_input for analyze_javascript_application', so a website's exported scripts are read too"
+  },
+  "analyze_swift_types": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Decodes the program's Swift function names and sorts them into classes, structs, enums, protocols and extensions."
+  },
+  "analyze_web_bundle": {
+   "group": "BROWSER_PROVIDER",
+   "kind": "browser-provider",
+   "plain": "Reads a page's JavaScript in the studio's browser without running it, and maps its chunks, likely routes and API endpoints, and the libraries it recognises."
+  },
+  "annotate_native_function": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Renames a function or edits the comments at its entry point, within the analysis, then shows the function's updated details."
+  },
+  "batch_decompile": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Shows several functions you pick as readable code rebuilt from the machine code (pseudocode), with a success or error for each."
+  },
+  "binary_overview": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Sums up the open file: how many functions and strings it holds, and its segments (the parts it is split into)."
+  },
+  "binary_session": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Shows what is open, which analysis engines and capabilities are available, and the analysis and server status, without starting analysis."
+  },
+  "build_call_path": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Finds every shortest chain of direct calls from one function to another, pieced together from earlier function analyses.",
+   "fits": [
+    "executable",
+    "database"
+   ],
+   "why": "inputs: analyze_function Evidence and exact canonical addresses: native code"
+  },
+  "build_reconstruction_obligation_ledger": {
+   "group": "APPLICATION",
+   "kind": "application",
+   "plain": "Builds the full ledger of what the reconstruction must satisfy, from a bundle of results, reviewed obligations and a reconstruction manifest.",
+   "fits": [
+    "any"
+   ],
+   "why": "inputs: an Evidence bundle and a reconstruction manifest, not a target"
+  },
+  "capture_adb_screen": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Takes a screenshot of the device's screen as a PNG, saves it in a folder you choose and reports its dimensions."
+  },
+  "capture_browser_scenario": {
+   "group": "BROWSER_PROVIDER",
+   "kind": "browser-provider",
+   "plain": "Runs a browser through steps you set, recording events and network traffic; requests it sends can change the app's state."
+  },
+  "capture_electron_scenario": {
+   "group": "ELECTRON",
+   "kind": "electron-provider",
+   "plain": "Starts an Electron app, performs clicks and other actions you set, then closes it, recording its windows, processes, navigation and inter-process messages."
+  },
+  "capture_native_ui_scenario": {
+   "group": "NATIVE",
+   "kind": "native-provider",
+   "plain": "Runs your steps in one native app window (press, scroll, enter text, wait), capturing before and after; the steps can change app data."
+  },
+  "capture_process_scenario": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Runs a command you choose on this PC, in a terminal, and records what the process does.",
+   "fits": [
+    "executable"
+   ],
+   "why": "inputs: executable, a command it runs under a PTY: a process to launch"
+  },
+  "capture_web_screenshot": {
+   "group": "BROWSER_PROVIDER",
+   "kind": "browser-provider",
+   "plain": "Takes a PNG screenshot of the part of a page that is currently in view."
+  },
+  "close_binary": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Ends the analysis session and closes everything started for it, optionally saving a snapshot of the analysis to a file first.",
+   "fits": [
+    "executable",
+    "archive",
+    "artifact",
+    "database"
+   ],
+   "why": "inputs: none of a target; it closes what open_binary or open_bundle_resources opened ('close_binary retires either session kind', docs/mcp-contracts.md)"
+  },
+  "close_frida_session": {
+   "group": "FRIDA",
+   "kind": "native-provider",
+   "plain": "Closes the Frida session: removes its scripts, lets go of the program and resumes it if it is still paused."
+  },
+  "close_gdb_session": {
+   "group": "GDB",
+   "kind": "native-provider",
+   "plain": "Closes the GDB debugger session after checking the program being debugged, letting go of that program when it can."
+  },
+  "close_rizin_debug_session": {
+   "group": "RIZIN_DEBUG",
+   "kind": "native-provider",
+   "plain": "Closes the Rizin debugger, first detaching from any program still being debugged; a detached program may keep running."
+  },
+  "collect_adb_bugreport": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Saves the device's own bug report (a zip of its system state and logs) into a folder you choose."
+  },
+  "comment": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Reads the regular comment attached to an address in the analysis."
+  },
+  "compare_application_versions": {
+   "group": "APPLICATION",
+   "kind": "application",
+   "plain": "Compares the app graphs of two versions of a JavaScript app and lists the parts added, removed, changed or left unclear."
+  },
+  "compare_artifacts": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Compares two archives or app packages from earlier inspections and lists every change in paths, contents, metadata and links between parts.",
+   "fits": [
+    "archive"
+   ],
+   "why": "inputs: two inspect_artifact inventories (ARTIFACT, archives and app packages)"
+  },
+  "compare_bundles": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Lists every change between two saved bundles of results, in the records they hold and the history of their open questions."
+  },
+  "compare_functions": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Compares two functions from earlier analyses by identity, code, calls, references, strings and the shape of their control flow.",
+   "fits": [
+    "executable",
+    "database"
+   ],
+   "why": "inputs: two analyze_function Evidence records: native functions"
+  },
+  "compare_javascript_export_shapes": {
+   "group": "APPLICATION",
+   "kind": "application",
+   "plain": "Shows how the shape of what one JavaScript module export returns differs between two app graphs: properties added, removed or changed."
+  },
+  "compare_managed_members": {
+   "group": "MANAGED_WORKFLOW",
+   "kind": "application",
+   "plain": "Compares two earlier .NET member lists (from Inspect Managed Members), pairing members up to show which were added or removed."
+  },
+  "compare_process_captures": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Checks two recorded process runs for differences in terminal activity, start and exit, processes, files, and HTTP and WebSocket traffic.",
+   "fits": [
+    "executable"
+   ],
+   "why": "inputs: two capture_process_scenario captures of a program's runs"
+  },
+  "compare_source_to_bundle": {
+   "group": "APPLICATION",
+   "kind": "application",
+   "plain": "Matches files from a historical source graph to a JavaScript app graph, marking each unchanged, modified, removed, split, merged, duplicated or unknown."
+  },
+  "compare_wasm_interfaces": {
+   "group": "WASM",
+   "kind": "application",
+   "plain": "Compares the imports and exports of two WebAssembly (WASM) modules from earlier Inspect Wasm Artifact results: names, kinds and signatures."
+  },
+  "compare_web_captures": {
+   "group": "BROWSER_PROVIDER",
+   "kind": "browser-provider",
+   "plain": "Compares two earlier page readings (before and after), or two recorded browser runs, and lists what differs, including network traffic."
+  },
+  "compare_web_screenshots": {
+   "group": "BROWSER_PROVIDER",
+   "kind": "browser-provider",
+   "plain": "Measures how two PNG screenshots differ, pixel by pixel: the share of pixels that changed and each colour channel's difference."
+  },
+  "correlate_static_and_runtime": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Tests each link you propose between a change found without running the program and a difference seen between its runs.",
+   "fits": [
+    "executable"
+   ],
+   "why": "inputs: static comparisons (compare_artifacts, compare_functions) against runtime ones from compare_process_captures, which only a program has"
+  },
+  "current_address": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Shows the address where Hopper's cursor currently sits in the selected document."
+  },
+  "current_document": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Tells you which document is currently selected through the connection to Hopper."
+  },
+  "current_procedure": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Shows the function that Hopper's cursor is currently inside."
+  },
+  "cutter_command": {
+   "group": "CUTTER",
+   "kind": "native-provider",
+   "plain": "Runs any Rizin command in a live session of Cutter (a program-analysis app); commands can change and save the analysis."
+  },
+  "decode_android_resources": {
+   "group": "APKTOOL",
+   "kind": "apktool-provider",
+   "plain": "Decodes the resources of an APK on this PC with apktool: the readable AndroidManifest.xml, version and SDK details, strings and their locales."
+  },
+  "decode_interface_builder": {
+   "group": "ARTIFACT",
+   "kind": "artifact-provider",
+   "plain": "Decodes the open Apple app's compiled storyboards and nibs (its interface files) into objects, hierarchy and connections, without running it.",
+   "fits": [
+    "archive/apple"
+   ],
+   "why": "inputs: storyboards and nibs inside the active Apple app bundle"
+  },
+  "decode_signal_recording": {
+   "group": "SIGNAL",
+   "kind": "artifact-provider",
+   "plain": "Decodes a saved logic or signal recording with the sigrok tool, using the decoders and channels you choose, and shows the output."
+  },
+  "decompile_all": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Writes every function, or a filtered set, as readable code rebuilt from the machine code (pseudocode) into files in a folder you choose."
+  },
+  "decompile_jeb_item": {
+   "group": "JEB",
+   "kind": "jeb-provider",
+   "plain": "Decompiles one type or method into JEB's pseudocode (readable code rebuilt from the compiled form), using its Dalvik, Java or native decompiler."
+  },
+  "demangle_swift": {
+   "group": "NATIVE",
+   "kind": "native-provider",
+   "plain": "Decodes a list of mangled Swift symbol names (the compiler's encoded form) into readable names, marking each decoded, unchanged or invalid.",
+   "fits": [
+    "executable",
+    "archive/apple",
+    "database"
+   ],
+   "why": "inputs: Swift symbols, from an Apple program or its analysis"
+  },
+  "discover_webmcp_tools": {
+   "group": "BROWSER_PROVIDER",
+   "kind": "browser-provider",
+   "plain": "Lists the WebMCP tools a page in the studio's browser registers (tools a page offers to AI agents), with the inputs each one takes."
+  },
+  "evaluate_reconstruction_coverage": {
+   "group": "APPLICATION",
+   "kind": "application",
+   "plain": "Checks how much of one named boundary the reconstruction covers, judged from the results you give it.",
+   "fits": [
+    "any"
+   ],
+   "why": "inputs: evidence-backed reconstruction coverage, not a target"
+  },
+  "execute_rizin_command": {
+   "group": "REVERSE_ENGINEERING",
+   "kind": "native-provider",
+   "plain": "Runs one command of your choice in Rizin (a command-line tool) on a local file and shows its output."
+  },
+  "export_environment_bundle": {
+   "group": "ENVIRONMENT",
+   "kind": "application",
+   "plain": "Writes a new folder that turns an earlier browser recording or HAR network capture into an environment for agents, reporting what it covers."
+  },
+  "export_evidence_bundle": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Saves the session's bundle of results to a file you name on this PC."
+  },
+  "export_web_scripts": {
+   "group": "WEB_SCRIPT",
+   "kind": "application",
+   "plain": "Exports the JavaScript already held in a saved web capture into a new folder, with a list of each script's source URL."
+  },
+  "extract_artifact": {
+   "group": "ARTIFACT",
+   "kind": "artifact-provider",
+   "plain": "Unpacks the open archive's files into a new temporary folder and tells you where it is."
+  },
+  "extract_firmware": {
+   "group": "FIRMWARE",
+   "kind": "firmware-provider",
+   "plain": "Extracts the contents of a firmware file into a new folder, listing what came out and which parts could not be extracted."
+  },
+  "find_changed_behavior": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Gathers earlier comparisons of recorded runs, packages and functions into one list of findings about changed behaviour.",
+   "fits": [
+    "executable",
+    "archive",
+    "database"
+   ],
+   "why": "inputs: compare_process_captures, compare_artifacts and compare_functions Evidence, which fit programs, app bundles and analysis databases"
+  },
+  "find_xrefs_to_name": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Looks up an exact name in the program and, if found, gives the places that refer to it (cross-references) as addresses."
+  },
+  "frida_session_status": {
+   "group": "FRIDA",
+   "kind": "native-provider",
+   "plain": "Shows a Frida session's current state and the messages its scripts have sent."
+  },
+  "gdb_console": {
+   "group": "GDB",
+   "kind": "native-provider",
+   "plain": "Runs any GDB debugger command and returns the raw output; commands can change the debugged program, run shell commands and access files."
+  },
+  "gdb_session_status": {
+   "group": "GDB",
+   "kind": "native-provider",
+   "plain": "Shows the current state of one GDB debugger session, with its recent output and process diagnostics."
+  },
+  "get_call_graph": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Maps the call graph of one function: what calls it, what calls those, and so on, or the same for what it calls."
+  },
+  "get_evidence_bundle": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Shows every result and open question kept in this session, together as one bundle."
+  },
+  "get_navigation_context": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Tells you where the analysis engine's cursor is: the selected document, the current address and the function containing it.",
+   "fits": [
+    "executable",
+    "database"
+   ],
+   "why": "inputs: the selected document, current address and procedure of the open analysis (requiresActiveTarget)"
+  },
+  "get_objc_classes": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Finds the Objective-C class names in the program, or only those containing a given piece of text."
+  },
+  "get_objc_protocols": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Lists the names of Objective-C and Swift protocols (their version of interfaces) found in the program, each name once."
+  },
+  "goto_address": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Moves Hopper's cursor to an address and reports where the cursor landed."
+  },
+  "identify_flutter_build": {
+   "group": "FLUTTER",
+   "kind": "flutter-provider",
+   "plain": "Finds a Flutter app's build details: Dart snapshot hashes, library hashes per ABI, the engine's build ID and any labelled Dart version."
+  },
+  "import_evidence_bundle": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Loads a JSON bundle of results from a file on this PC, checks it and merges it into this session."
+  },
+  "import_managed_reconstruction": {
+   "group": "MANAGED_WORKFLOW",
+   "kind": "application",
+   "plain": "Imports a decompiler's C# or pseudocode for a .NET program, tying each method to an earlier member list and marking it as inferred."
+  },
+  "inline_comment": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Reads the inline comment (written on the instruction's own line) at an address."
+  },
+  "inspect_adb_client": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Checks which adb program on this PC will be used, with its version and install path, without contacting any device."
+  },
+  "inspect_adb_device": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Shows the device's Android and SDK versions, security patch, build fingerprint, product details, CPU ABIs, debuggable flag and emulator hint."
+  },
+  "inspect_adb_display": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Reads the device screen's size and density, both the physical values and any overrides."
+  },
+  "inspect_adb_package": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Shows an installed package's version details, install times, installer, user ID, flags and how many permissions it requests."
+  },
+  "inspect_adb_window": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Reports what the device's window manager says has focus, and on which display, quoting the original lines."
+  },
+  "inspect_address_context": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Shows what is known about one address in the program: its name, the function containing it, comments and bookmarks.",
+   "fits": [
+    "executable",
+    "database"
+   ],
+   "why": "inputs: one explicit address in the open analysis, with its name, procedure and comments"
+  },
+  "inspect_analysis_settings": {
+   "group": "ANALYSIS_SETTINGS",
+   "kind": "application",
+   "plain": "Shows the adjustable analysis limits (size caps, time limits and worker memory), their allowed ranges, starting values and where each applies."
+  },
+  "inspect_analysis_view": {
+   "group": "ANALYSIS_VIEW",
+   "kind": "application",
+   "plain": "Shows a chosen view of an earlier result, such as a summary or one page of its records, without repeating the analysis."
+  },
+  "inspect_android_class": {
+   "group": "ANDROID",
+   "kind": "android-provider",
+   "plain": "Lists one Android class's methods, fields and inner classes, with signatures and static final values, without decompiling it."
+  },
+  "inspect_android_method": {
+   "group": "ANDROID",
+   "kind": "android-provider",
+   "plain": "Decompiles one Android method back to source code, or to smali (readable DEX bytecode) when that fails."
+  },
+  "inspect_android_package": {
+   "group": "ANDROID",
+   "kind": "android-provider",
+   "plain": "Shows an APK's package details, SDK versions, permissions, decoded manifest, class and resource counts and components, without running it."
+  },
+  "inspect_apk_signature": {
+   "group": "APK_SIGNATURE",
+   "kind": "artifact-provider",
+   "plain": "Lists who signed the APK, their certificate fingerprints and how the signing keys changed over time."
+  },
+  "inspect_apktool_client": {
+   "group": "APKTOOL",
+   "kind": "apktool-provider",
+   "plain": "Checks which apktool command on this PC will be used, how it was chosen and its version, without decoding anything."
+  },
+  "inspect_apple_ips": {
+   "group": "BINARY_DIAGNOSTICS",
+   "kind": "native-provider",
+   "plain": "Reads an Apple crash report (.ips file): the process and how it ended, the exception, its threads, loaded binaries and register values.",
+   "fits": [
+    "artifact"
+   ],
+   "why": "table: Apple IPS crashes (.ips file)"
+  },
+  "inspect_artifact": {
+   "group": "ARTIFACT",
+   "kind": "artifact-provider",
+   "plain": "Lists everything inside the open archive or app package, with integrity checks and suggested next steps, without extracting anything."
+  },
+  "inspect_asset_catalog": {
+   "group": "ARTIFACT",
+   "kind": "artifact-provider",
+   "plain": "Reads the metadata of each entry in the open Apple app's compiled asset catalogue (Assets.car), without extracting the entries themselves.",
+   "fits": [
+    "archive/apple"
+   ],
+   "why": "inputs: Assets.car in an active Apple app bundle"
+  },
+  "inspect_binary_layout": {
+   "group": "BINARY_DIAGNOSTICS",
+   "kind": "native-provider",
+   "plain": "Maps out an ELF file (Linux program format): its sections, addresses, symbol tables, needed libraries and the security protections it seems to have."
+  },
+  "inspect_byte_entropy": {
+   "group": "BINARY_DIAGNOSTICS",
+   "kind": "native-provider",
+   "plain": "Measures a file's entropy (how random its bytes look), overall and block by block, and finds stretches where it runs very high or low.",
+   "fits": [
+    "executable",
+    "archive",
+    "artifact"
+   ],
+   "why": "inputs: 'one explicit local file', any file"
+  },
+  "inspect_dart_aot": {
+   "group": "FLUTTER",
+   "kind": "flutter-provider",
+   "plain": "Reads the compiled Dart code (AOT snapshot) in an APK for one ABI: headers, hash, package and SDK paths, and name-like text."
+  },
+  "inspect_desktop_application": {
+   "group": "DESKTOP_APPLICATION",
+   "kind": "artifact-provider",
+   "plain": "Scans a desktop app's folder for signs it was built with .NET, Unity, Unreal, Godot, GameMaker or Electron, and suggests next checks."
+  },
+  "inspect_devicetree": {
+   "group": "BINARY_DIAGNOSTICS",
+   "kind": "native-provider",
+   "plain": "Reads a devicetree file (a description of a device's hardware): its header, reserved memory, the full tree of nodes and properties, and aliases.",
+   "fits": [
+    "artifact"
+   ],
+   "why": "inputs: a flattened devicetree blob file"
+  },
+  "inspect_electron_fuses": {
+   "group": "ELECTRON",
+   "kind": "artifact-provider",
+   "plain": "Checks an Electron app's fuses (on/off switches built into the program) and what they mean for debugging, running as Node and archive integrity."
+  },
+  "inspect_electron_page": {
+   "group": "ELECTRON",
+   "kind": "electron-provider",
+   "plain": "Reads one local page of an Electron app as it stands: its frames, page structure, the files it loads and its scripts."
+  },
+  "inspect_elf_notes": {
+   "group": "BINARY_DIAGNOSTICS",
+   "kind": "native-provider",
+   "plain": "Lists the notes stored in an ELF file (Linux program format): each one's owner, type and data preview, plus any build ID."
+  },
+  "inspect_erlang_beam": {
+   "group": "ERLANG_BEAM",
+   "kind": "artifact-provider",
+   "plain": "Reads an Erlang BEAM file (compiled Erlang) without running it: its sections, atoms, exported and imported functions, lambdas and code header."
+  },
+  "inspect_evm_interface": {
+   "group": "EVM",
+   "kind": "artifact-provider",
+   "plain": "Works out the likely functions in local EVM (Ethereum Virtual Machine) bytecode, with their arguments, without running it."
+  },
+  "inspect_firmware_regions": {
+   "group": "FIRMWARE",
+   "kind": "firmware-provider",
+   "plain": "Scans a firmware file for places matching known signatures, listing each one's offset, length, description and confidence, without extracting anything."
+  },
+  "inspect_go_binary": {
+   "group": "GO",
+   "kind": "artifact-provider",
+   "plain": "Shows the Go build details embedded in a program file: compiler version, main module, dependency versions and build settings."
+  },
+  "inspect_gpu_code_objects": {
+   "group": "GPU",
+   "kind": "artifact-provider",
+   "plain": "Lists the CUDA or HIP GPU code in local files and details its kernels (GPU functions): registers, parameters, shared memory."
+  },
+  "inspect_il2cpp_metadata": {
+   "group": "IL2CPP",
+   "kind": "artifact-provider",
+   "plain": "Reads a Unity app's IL2CPP metadata file: its types and methods with C#-style names, plus method addresses if you add the app's binary."
+  },
+  "inspect_jeb_client": {
+   "group": "JEB",
+   "kind": "jeb-provider",
+   "plain": "Checks the running copy of JEB (a decompiler): its version, GUI or headless mode, and start time."
+  },
+  "inspect_kernel_module": {
+   "group": "BINARY_DIAGNOSTICS",
+   "kind": "native-provider",
+   "plain": "Reads a Linux kernel module file: its info fields, symbol version checksums, load and unload code sizes, and any appended signature."
+  },
+  "inspect_keyed_archive": {
+   "group": "ARTIFACT",
+   "kind": "artifact-provider",
+   "plain": "Shows the saved objects, their classes and the links between them in one keyed-archive plist inside the open app bundle.",
+   "fits": [
+    "archive/apple"
+   ],
+   "why": "inputs: a keyed-archive plist in the active app bundle"
+  },
+  "inspect_macho": {
+   "group": "NATIVE",
+   "kind": "native-provider",
+   "plain": "Shows what is inside a Mach-O (Apple's program format) file: architectures, imports, exports, dependencies, build details, segments, sections and permissions."
+  },
+  "inspect_managed_artifact": {
+   "group": "MANAGED",
+   "kind": "managed-provider",
+   "plain": "Reads a .NET program file's metadata without running it: its identity, assembly details, frameworks, references, resources and attributes."
+  },
+  "inspect_managed_members": {
+   "group": "MANAGED",
+   "kind": "managed-provider",
+   "plain": "Lists a .NET program's types, methods and fields with signatures, plus each method's calls, field uses and the text strings it loads."
+  },
+  "inspect_managed_native_boundaries": {
+   "group": "MANAGED",
+   "kind": "managed-provider",
+   "plain": "Shows a .NET program's declared links to native code: modules it refers to, P/Invoke declarations and related flags."
+  },
+  "inspect_model_artifact": {
+   "group": "MODEL",
+   "kind": "artifact-provider",
+   "plain": "Shows what a machine-learning model file (GGUF or safetensors) declares without loading it: its metadata and each tensor's name, shape and type."
+  },
+  "inspect_native_api": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Analyses a native API boundary in one function and maps its jump table: which case value sends the code where."
+  },
+  "inspect_native_data_type": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Shows one data type the analysis recovered: its size, alignment, fields, enum values and the types it contains."
+  },
+  "inspect_native_dispatch_metadata": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Lists the Objective-C class and method names and Swift names found in the program, decoded into readable form."
+  },
+  "inspect_native_exports": {
+   "group": "BINARY_DIAGNOSTICS",
+   "kind": "native-provider",
+   "plain": "Lists what a PE (Windows program format) or ELF (Linux program format) file exports for other programs to use, with details for each."
+  },
+  "inspect_native_instruction": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Decodes what sits at one address: its bytes, instruction name and operands, where it leads, and references to and from it."
+  },
+  "inspect_native_load_image": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Describes the program as loaded for analysis: file hashes, memory mappings, relocations, entry points and starting register values."
+  },
+  "inspect_packet_capture": {
+   "group": "CAPTURE",
+   "kind": "artifact-provider",
+   "plain": "Reads the fields you choose from the packets in a saved packet capture file, using TShark."
+  },
+  "inspect_packet_fields": {
+   "group": "CAPTURE",
+   "kind": "artifact-provider",
+   "plain": "Finds the protocols and packet fields the installed TShark knows, to help you choose what to read from a capture."
+  },
+  "inspect_pcap_capture": {
+   "group": "PCAP",
+   "kind": "pcap-provider",
+   "plain": "Reads a saved network capture (pcap file): packet count, IP address counts, DNS lookups and answers, TLS server names, protocol mix and HTTP URIs."
+  },
+  "inspect_pcap_client": {
+   "group": "PCAP",
+   "kind": "pcap-provider",
+   "plain": "Checks which tshark and capinfos programs (Wireshark's tools) are selected, how each was chosen, and their versions."
+  },
+  "inspect_pe_certificates": {
+   "group": "BINARY_DIAGNOSTICS",
+   "kind": "native-provider",
+   "plain": "Reads the signing certificates stored in a PE file (Windows program format): issuer, subject, serial number, validity dates and signer."
+  },
+  "inspect_pe_imports": {
+   "group": "BINARY_DIAGNOSTICS",
+   "kind": "native-provider",
+   "plain": "Lists the DLLs a PE file (Windows program format) imports and which functions it takes from each, including DLLs loaded only when needed."
+  },
+  "inspect_pe_load_config": {
+   "group": "BINARY_DIAGNOSTICS",
+   "kind": "native-provider",
+   "plain": "Reads the thread-local storage callbacks and load configuration of a PE file (Windows program format), including security settings such as Control Flow Guard."
+  },
+  "inspect_pe_resources": {
+   "group": "BINARY_DIAGNOSTICS",
+   "kind": "native-provider",
+   "plain": "Lists the resources stored in a PE file (Windows program format), such as icons, by type, name and language, with locations and hashes."
+  },
+  "inspect_plist": {
+   "group": "NATIVE",
+   "kind": "native-provider",
+   "plain": "Reads the opened program or bundle's Info.plist (its configuration file), or another plist inside it, and returns it as JSON.",
+   "fits": [
+    "executable",
+    "archive/apple",
+    "artifact"
+   ],
+   "why": "inputs: the open binary or bundle's Info.plist, or a local plist"
+  },
+  "inspect_python_pyc": {
+   "group": "PYTHON_PYC",
+   "kind": "artifact-provider",
+   "plain": "Reads a .pyc file (compiled Python code) without running it: its header, Python version, functions, names and constant summaries."
+  },
+  "inspect_recorded_crash": {
+   "group": "BINARY_DIAGNOSTICS",
+   "kind": "native-provider",
+   "plain": "Reads a Linux core dump (a snapshot saved when a program crashes): its memory segments, each thread's registers and the signal details.",
+   "fits": [
+    "artifact"
+   ],
+   "why": "table: Recorded Linux crashes (a core file)"
+  },
+  "inspect_rust_binary": {
+   "group": "RUST",
+   "kind": "artifact-provider",
+   "plain": "Reads the list of Rust packages (crates) embedded in a program, with their versions and which one depends on which."
+  },
+  "inspect_signal_decoders": {
+   "group": "SIGNAL",
+   "kind": "artifact-provider",
+   "plain": "Lists the installed sigrok protocol decoders, or shows one decoder's help text for its channels and options."
+  },
+  "inspect_signature": {
+   "group": "NATIVE",
+   "kind": "native-provider",
+   "plain": "Shows how the chosen architecture of a Mach-O (Apple's program format) file is code-signed: identity, hashes, authorities, entitlements and hardened-runtime state."
+  },
+  "inspect_sqlite_database": {
+   "group": "SQLITE",
+   "kind": "artifact-provider",
+   "plain": "Shows the schema of a SQLite database on this PC and sample rows from a table you pick, without changing the file."
+  },
+  "inspect_wasm_artifact": {
+   "group": "WASM",
+   "kind": "artifact-provider",
+   "plain": "Checks that a local WebAssembly (WASM) file is valid and shows its hash, sections, imports, exports and readable text form (WAT)."
+  },
+  "inspect_web_event_listeners": {
+   "group": "WEB_RUNTIME",
+   "kind": "browser-provider",
+   "plain": "Lists the event listeners on the first element matching a CSS selector, in a page of the studio's browser, with their code."
+  },
+  "inspect_web_network_capture": {
+   "group": "WEB_NETWORK_CAPTURE",
+   "kind": "application",
+   "plain": "Decodes a saved recording of network traffic (HAR, mitmproxy, Fiddler or qlog), protobuf and gRPC bodies included, without contacting its URLs."
+  },
+  "inspect_web_page": {
+   "group": "BROWSER_PROVIDER",
+   "kind": "browser-provider",
+   "plain": "Reads a page as it stands, without clicking or running anything: its structure, scripts, loaded files, network and console messages, and what it stores."
+  },
+  "inspect_with_objdump": {
+   "group": "REVERSE_ENGINEERING",
+   "kind": "native-provider",
+   "plain": "Inspects a local file with GNU objdump (a command-line tool), for example disassembling it, or lists what objdump supports."
+  },
+  "install_adb_package": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Installs an APK from this PC on a connected Android device and reports the device's own success or failure, with its reason."
+  },
+  "instrument_with_frida": {
+   "group": "FRIDA",
+   "kind": "native-provider",
+   "plain": "Runs your Frida script (JavaScript) on one chosen process until the watch period ends, then lets go of it; no session is kept."
+  },
+  "list_adb_devices": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Lists the attached devices as adb reports them: serial, state, connection, model details and whether each seems an emulator or a real device."
+  },
+  "list_adb_directory": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Shows what is directly inside one folder on the device, hidden items included, with type, permissions, owner, group, size, date and symlink targets."
+  },
+  "list_adb_features": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Lists the hardware and software features the device declares, to help identify the device."
+  },
+  "list_adb_packages": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Shows the packages installed on the device and the device path of each one's base APK."
+  },
+  "list_adb_processes": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Lists the processes running on the device, with each one's user, process ID, parent ID, memory use, state and name."
+  },
+  "list_adb_services": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Shows the device's binder services and the interface each one provides."
+  },
+  "list_architectures": {
+   "group": "NATIVE",
+   "kind": "native-provider",
+   "plain": "Lists the architecture slices in a Mach-O (Apple's program format) file, one or several, with each slice's offset, size and alignment."
+  },
+  "list_bookmarks": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Shows every bookmark in the selected Hopper document, with its address and name."
+  },
+  "list_browser_targets": {
+   "group": "BROWSER_PROVIDER",
+   "kind": "browser-provider",
+   "plain": "Lists the pages open in the studio's browser and their URLs, optionally only those from one site."
+  },
+  "list_cutter_sessions": {
+   "group": "CUTTER",
+   "kind": "native-provider",
+   "plain": "Lists the live sessions of Cutter (a program-analysis app) linked to the studio, with each one's open document and bridge-folder security status."
+  },
+  "list_documents": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Lists the programs or documents the analysis tool has loaded."
+  },
+  "list_electron_targets": {
+   "group": "ELECTRON",
+   "kind": "electron-provider",
+   "plain": "Lists every page an Electron app has open from local files, with each page's file path."
+  },
+  "list_frida_devices": {
+   "group": "FRIDA",
+   "kind": "native-provider",
+   "plain": "Lists the Frida devices available to this PC now, optionally connecting to a remote Frida address you give."
+  },
+  "list_frida_processes": {
+   "group": "FRIDA",
+   "kind": "native-provider",
+   "plain": "Shows the processes running on a chosen Frida device or on a remote Frida address you give."
+  },
+  "list_javascript_runtime_targets": {
+   "group": "JAVASCRIPT_RUNTIME_OBSERVATION",
+   "kind": "runtime-provider",
+   "plain": "Lists the Node and Electron targets open for debugging at a local V8 Inspector address, without attaching to any."
+  },
+  "list_jeb_units": {
+   "group": "JEB",
+   "kind": "jeb-provider",
+   "plain": "Lists the parts (units) of the open JEB project, with each one's path and type."
+  },
+  "list_names": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Shows every symbol name in the program's memory, plus external ones, each with its address."
+  },
+  "list_procedures": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Lists every function the analysis found, each with its address."
+  },
+  "list_segments": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Shows the program's segments (memory blocks) with their address ranges and permissions."
+  },
+  "list_strings": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Lists the text strings found in the program, with their addresses."
+  },
+  "list_unknowns": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Lists the unknowns (open questions) recorded so far, each in its latest version, and can filter them by status, severity or area."
+  },
+  "load_frida_script": {
+   "group": "FRIDA",
+   "kind": "native-provider",
+   "plain": "Loads your JavaScript into a Frida session, where it can read or change the program's memory and behaviour, and reports its messages and errors."
+  },
+  "match_native_functions": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Pairs up native functions across two earlier function lists, first by identical names, then by identical bytes.",
+   "fits": [
+    "executable",
+    "database"
+   ],
+   "why": "inputs: two list_procedures inventories: native functions"
+  },
+  "next_address": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Gives the address of the next analysed item in memory after a given address or the cursor."
+  },
+  "observe_javascript_runtime": {
+   "group": "JAVASCRIPT_RUNTIME_OBSERVATION",
+   "kind": "runtime-provider",
+   "plain": "Attaches to one running Node or Electron target, without pausing or changing it, and records its loaded scripts and execution contexts."
+  },
+  "observe_native_calls": {
+   "group": "NATIVE",
+   "kind": "native-provider",
+   "plain": "Runs the open Mach-O (Apple's program format) file under the LLDB debugger and records each call into functions or Objective-C methods you pick."
+  },
+  "observe_native_ui": {
+   "group": "NATIVE",
+   "kind": "native-provider",
+   "plain": "Captures a screenshot and the accessibility tree of one window of the open Mach-O (Apple's program format) app, which must already be running."
+  },
+  "observe_web_execution": {
+   "group": "WEB_RUNTIME",
+   "kind": "browser-provider",
+   "plain": "Attaches to a page in the studio's browser and records which parts of its JavaScript run, and how often, while it is used."
+  },
+  "observe_web_session": {
+   "group": "BROWSER_PROVIDER",
+   "kind": "browser-provider",
+   "plain": "Watches a page in the studio's browser for a set time while you use it, recording navigations, redirects, loading stages and failures."
+  },
+  "open_binary": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Opens a program, app bundle, archive, JavaScript file, source map, plist or analysis database from this PC for analysis.",
+   "fits": [
+    "executable",
+    "archive",
+    "artifact",
+    "database"
+   ],
+   "why": "inputs: path, one local file: 'a local executable, application bundle, archive, JavaScript, source map, plist, or analysis database', or headerless bytes (format raw-binary); a website is no local file"
+  },
+  "open_bundle_resources": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Switches to an app bundle on this PC to read only its resources: plists, Interface Builder layouts, asset catalogues and keyed archives.",
+   "fits": [
+    "archive/apple"
+   ],
+   "why": "inputs: path, a local app bundle, for its plist, Interface Builder, asset catalog and keyed archive resources without resolving its CFBundleExecutable: an Apple app bundle"
+  },
+  "open_jeb_project": {
+   "group": "JEB",
+   "kind": "jeb-provider",
+   "plain": "Opens or creates a JEB project from a file or an existing .jdb2 database on JEB's machine, and lists its top-level parts."
+  },
+  "prev_address": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Finds where the previous analysed item in memory starts, before a given address or the cursor."
+  },
+  "procedure_address": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Looks up where a function starts, from its name or an address."
+  },
+  "procedure_assembly": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Shows the assembly code of one function, picked by name or address."
+  },
+  "procedure_callees": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Lists the functions that one function calls directly."
+  },
+  "procedure_callers": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Finds the functions that call one function directly."
+  },
+  "procedure_info": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Describes one function: where it starts, its signature, local variables, size and the address ranges it covers."
+  },
+  "procedure_pseudo_code": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Shows one function as readable code rebuilt from the machine code (pseudocode)."
+  },
+  "procedure_references": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Lists every reference into and out of one function: what refers to it and what it refers to."
+  },
+  "project_android_application_graph": {
+   "group": "APPLICATION",
+   "kind": "application",
+   "plain": "Builds an Android app inventory from an earlier APK inventory: each part's path and hash, runtime hints and guesses at bridges.",
+   "fits": [
+    "archive/android"
+   ],
+   "why": "inputs: APK inventory results"
+  },
+  "project_apple_application_graph": {
+   "group": "APPLICATION",
+   "kind": "application",
+   "plain": "Turns an earlier IPA, .app, ZIP or DMG inventory into an Apple app inventory: apps, nested extensions and helpers, paths and hashes.",
+   "fits": [
+    "archive/apple"
+   ],
+   "why": "inputs: IPA, .app, ZIP or DMG inventory results"
+  },
+  "project_harmony_application_graph": {
+   "group": "APPLICATION",
+   "kind": "application",
+   "plain": "Builds a HarmonyOS app inventory from an earlier HAP, HSP or App Pack inventory: manifests, bytecode, resources, native libraries and hashes.",
+   "fits": [
+    "archive/harmony"
+   ],
+   "why": "inputs: HarmonyOS HAP, HSP or App Pack inventory results"
+  },
+  "project_managed_application_graph": {
+   "group": "MANAGED_WORKFLOW",
+   "kind": "application",
+   "plain": "Turns earlier .NET results into nodes of the common application graph, linked by the calls and field uses between them."
+  },
+  "pull_adb_file": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Copies one file from the device, such as a database or shared-preferences XML, into a folder you choose on this PC."
+  },
+  "pull_adb_package": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Saves an installed package's complete APK set, the base and every split, from the device into a folder you choose."
+  },
+  "push_adb_file": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Copies one file from this PC onto the device, at the path you give."
+  },
+  "read_adb_logcat": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Reads recent lines of the device log (logcat) from one buffer, optionally for one process only."
+  },
+  "read_adb_setting": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Shows the value of one device setting from the system, secure or global group."
+  },
+  "read_bytes": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Reads bytes from an address in the analysed program, shown as hex."
+  },
+  "read_function_instructions": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Lists every raw instruction of one analysed function."
+  },
+  "reconcile_javascript_runtime": {
+   "group": "ELECTRON",
+   "kind": "electron-provider",
+   "plain": "Matches up an earlier code map of a JavaScript app with earlier observations of the app running.",
+   "fits": [
+    "website",
+    "executable",
+    "artifact",
+    "archive/electron",
+    "archive/apple"
+   ],
+   "why": "inputs: static JavaScript application graphs with 'existing passive web/Electron CDP, passive V8 Inspector, or provider-owned active Electron Evidence': the browser tools' Evidence for a website"
+  },
+  "record_unknown": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Records a new unknown (an open question), after checking the results and links it refers to."
+  },
+  "recover_javascript_sources": {
+   "group": "JAVASCRIPT_RECOVERY",
+   "kind": "application",
+   "plain": "Recovers readable code modules from JavaScript scripts or bundles, writing them into a new folder using the Wakaru tool."
+  },
+  "resolve_adb_packages": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Finds installed packages by part of their name, with the device path of each one's base APK."
+  },
+  "resolve_containing_procedure": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Finds which function a given address belongs to, even one in the middle of a function."
+  },
+  "resolve_native_call_targets": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Works out where one call in the code goes, without running it, listing the candidates when that is unclear."
+  },
+  "resume_frida_session": {
+   "group": "FRIDA",
+   "kind": "native-provider",
+   "plain": "Resumes a process that Frida started paused, so it begins running."
+  },
+  "rizin_debug_command": {
+   "group": "RIZIN_DEBUG",
+   "kind": "native-provider",
+   "plain": "Runs any command in the open Rizin debugger session and shows its output; commands can use local files, the shell and the network."
+  },
+  "rizin_debug_session_status": {
+   "group": "RIZIN_DEBUG",
+   "kind": "native-provider",
+   "plain": "Shows a Rizin debugger session's current state, its recent output and any diagnostic messages from its process."
+  },
+  "search_android_classes": {
+   "group": "ANDROID",
+   "kind": "android-provider",
+   "plain": "Searches an APK's top-level class names for some text, or lists every one if you give no text."
+  },
+  "search_bytes": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Searches the analysed program's memory for a pattern of bytes, allowing wildcards."
+  },
+  "search_procedures": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Finds functions whose names match some text or a regular expression."
+  },
+  "search_strings": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Searches the text strings the analysis found for some text or a regular expression."
+  },
+  "set_address_name": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Gives one address a name in the analysis and reports whether the name took effect."
+  },
+  "set_addresses_names": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Names several addresses at once in the analysis, reporting for each whether the change took effect."
+  },
+  "set_bookmark": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Adds or updates a bookmark at an address and reports whether it was set."
+  },
+  "set_comment": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Writes the regular comment at an address in the Hopper document and reports whether it took effect."
+  },
+  "set_inline_comment": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Sets the inline comment (written on the instruction's own line) at an address and reports whether it took effect."
+  },
+  "start_adb_activity": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Starts an activity on the device from an intent you describe, then reports how the launch went."
+  },
+  "start_adb_app": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Launches an installed app on the device from its launcher activity and reports whether the launch succeeded."
+  },
+  "start_frida_session": {
+   "group": "FRIDA",
+   "kind": "native-provider",
+   "plain": "Attaches Frida to a chosen running process, or starts a chosen program paused so scripts can load before it runs."
+  },
+  "start_gdb_session": {
+   "group": "GDB",
+   "kind": "native-provider",
+   "plain": "Starts your own GDB debugger as a lasting session with its own ID, without startup files or auto-loading."
+  },
+  "start_rizin_debug_session": {
+   "group": "RIZIN_DEBUG",
+   "kind": "native-provider",
+   "plain": "Starts a Rizin debugger session for a program, sending the program's output to a Linux terminal you choose."
+  },
+  "stop_adb_app": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Force-stops one app on the device, ending all of its processes."
+  },
+  "trace_android_references": {
+   "group": "ANDROID",
+   "kind": "android-provider",
+   "plain": "Finds the places in the code that use one Android class or method, without running the app."
+  },
+  "trace_application_feature": {
+   "group": "APPLICATION",
+   "kind": "application",
+   "plain": "Follows a literal value you give through every reachable part of a JavaScript app graph."
+  },
+  "trace_call_path": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Traces what calls a function, or what it calls, and finds the shortest call path to a second function if you name one."
+  },
+  "trace_dylib_resolution": {
+   "group": "ARTIFACT",
+   "kind": "artifact-provider",
+   "plain": "Traces where each shared library (dylib) would be loaded from, for the open Mach-O (Apple's program format) or each program in the .app.",
+   "fits": [
+    "executable",
+    "archive/apple"
+   ],
+   "why": "inputs: the active Mach-O or every executable in the active .app bundle"
+  },
+  "trace_feature": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Finds every string and function matching the exact text you give, the places that refer to them, and the functions those places sit in."
+  },
+  "trace_javascript_semantics": {
+   "group": "APPLICATION",
+   "kind": "application",
+   "plain": "Maps data flow, direct calls and returns, and closures in an app's JavaScript without running it, using an earlier result."
+  },
+  "trace_native_ui_action": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Follows a compiled UI action, object ID or function through its connections and Objective-C handlers to the functions they call."
+  },
+  "trace_native_values": {
+   "group": "ENHANCED",
+   "kind": "enhanced",
+   "plain": "Traces how values depend on each other, starting from one function: where each is set and used, constants, memory access, branches and calls."
+  },
+  "trace_web_module_imports": {
+   "group": "WEB_SCRIPT",
+   "kind": "application",
+   "plain": "Traces the JavaScript imports in one exported website script: where each appears, the URL it resolves to and any matching captured script."
+  },
+  "trace_web_source_location": {
+   "group": "WEB_SCRIPT",
+   "kind": "application",
+   "plain": "Finds where one position in an exported website script came from in the original source, using a source map you pair with it."
+  },
+  "uninstall_adb_package": {
+   "group": "ADB",
+   "kind": "adb-provider",
+   "plain": "Uninstalls a package from the device for user 0, without keeping its data."
+  },
+  "unload_frida_script": {
+   "group": "FRIDA",
+   "kind": "native-provider",
+   "plain": "Removes one Frida script from a live session, so it no longer acts on the program."
+  },
+  "unset_bookmark": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Removes the bookmark at an address and reports whether it is gone."
+  },
+  "update_analysis_settings": {
+   "group": "ANALYSIS_SETTINGS",
+   "kind": "application",
+   "plain": "Sets an adjustable analysis limit to a new value, or resets it to its starting value."
+  },
+  "update_unknown": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Updates an unknown (an open question) by adding a new full revision, keeping all earlier revisions."
+  },
+  "verify_managed_native_boundaries": {
+   "group": "MANAGED_WORKFLOW",
+   "kind": "application",
+   "plain": "Checks a .NET program's declared native calls (P/Invoke) against earlier results on the native code, saying whether each one holds up."
+  },
+  "verify_reconstruction": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Checks a spec of behaviour and structure claims against a bundle of results, showing which claims pass, fail or stay unknown."
+  },
+  "verify_unknown_resolution": {
+   "group": "SESSION",
+   "kind": "session",
+   "plain": "Tests whether the latest resolution of an unknown (an open question) still holds against current results and the proof it requires."
+  },
+  "xrefs": {
+   "group": "OFFICIAL",
+   "kind": "official-proxy",
+   "plain": "Finds the places in the program that refer to a code or data address (cross-references)."
+  }
+ },
+ "fields": {
+  "action": [
+   {
+    "from": "Intent action to start",
+    "label": "Intent action",
+    "help": "The Android intent action to start."
+   }
+  ],
+  "actions": [
+   {
+    "from": "Required sequence of explicit browser actions.",
+    "label": "Browser actions, in order",
+    "help": "Required; every action must be spelled out explicitly."
+   }
+  ],
+  "address_end": [
+   {
+    "from": "Inclusive upper bound as 0xoffset or space:0xoffset. Must use the same address space as address_start.",
+    "label": "Highest address to include",
+    "help": "Write it as 0xoffset or space:0xoffset, in the same address space as the lowest address."
+   }
+  ],
+  "address_start": [
+   {
+    "from": "Inclusive lower bound as 0xoffset or space:0xoffset. Must use the same address space as address_end.",
+    "label": "Lowest address to include",
+    "help": "Write it as 0xoffset or space:0xoffset, in the same address space as the highest address."
+   }
+  ],
+  "after": [
+   {
+    "from": "The later or right-hand observation to compare.",
+    "label": "Later (right-hand) observation to compare",
+    "help": ""
+   }
+  ],
+  "after_scenario": [
+   {
+    "from": "Later complete normalized_result from capture_browser_scenario.",
+    "label": "Later browser scenario result",
+    "help": "The complete normalised result of the later browser scenario capture."
+   }
+  ],
+  "analysis_timeout_ms": [
+   {
+    "from": "Analysis wall-clock budget in milliseconds (default 120000), from tool resolution through inspection and its final workspace cleanup, or extraction through inventory. Excludes queue admission and extraction publication. Does not raise fixed CPU, memory or byte limits.",
+    "label": "Time limit for the analysis",
+    "help": "Real time in milliseconds (default 120000), excluding queueing and publishing the extraction; it does not raise CPU, memory or byte limits."
+   },
+   {
+    "from": "Maximum startup, analysis and transfer time per JavaScript source, in milliseconds; defaults to 300000. On timeout, return collected partial Evidence and stop the analysis.",
+    "label": "Time limit per JavaScript source",
+    "help": "In milliseconds (default 300000) for startup, analysis and transfer; on timeout the analysis stops and returns partial results."
+   },
+   {
+    "from": "Per-script deadline phase: maximum startup, analysis and result transfer time for one captured script, in milliseconds (default 30000, range 1..2147483647). Omitted means 30000. deadlineExpired for one script is not total_analysis_timeout_ms. A per-script value above the effective total is rejected. Timed-out scripts are explicit unknowns and other scripts may still be analyzed. Applies on the next call.",
+    "label": "Time limit per captured script",
+    "help": "In milliseconds (default 30000), no more than the total limit; a script that runs out is marked unknown, others may continue."
+   }
+  ],
+  "annotations": [
+   {
+    "from": "Optional annotation selection, e.g. uart=rx-data",
+    "label": "Annotations to select",
+    "help": "Optional; for example uart=rx-data."
+   }
+  ],
+  "application_path": [
+   {
+    "from": "Absolute local filesystem path for the Electron application; relative paths are rejected.",
+    "label": "Path to the Electron app",
+    "help": "Must be an absolute path."
+   }
+  ],
+  "application_root": [
+   {
+    "from": "Absolute local filesystem root for application-relative paths; omit to derive it from the application path. Relative paths are rejected.",
+    "label": "Application root folder",
+    "help": "Absolute folder that app-relative paths start from; leave empty to work it out from the app path."
+   }
+  ],
+  "architecture": [
+   {
+    "from": "CPU family of the slice to read from a universal (FAT) Mach-O. Required for universal files and rejected for every other image.",
+    "label": "CPU family to read",
+    "help": "Needed for a universal (fat) Mach-O file and refused for any other; picks which CPU family's slice to read."
+   },
+   {
+    "from": "Caller-supplied CPU family. Required with format=raw-binary; rejected otherwise. format=gamecube-dol takes powerpc from the header, so it must be omitted.",
+    "label": "CPU family",
+    "help": "Required when the format is 'raw-binary' and refused otherwise; leave empty for 'gamecube-dol', which reads powerpc from its header."
+   }
+  ],
+  "argument_registers": [
+   {
+    "from": "Integer argument registers to record per entry (arm64 has 8, x86_64 has 6).",
+    "label": "Argument registers to record",
+    "help": "How many integer argument registers to record for each entry; arm64 has 8, x86_64 has 6."
+   }
+  ],
+  "backtrace_frames": [
+   {
+    "from": "Caller frames to record per entry.",
+    "label": "Caller frames to record",
+    "help": "How many caller frames to record for each entry."
+   }
+  ],
+  "before": [
+   {
+    "from": "The earlier or left-hand observation to compare.",
+    "label": "Earlier (left-hand) observation to compare",
+    "help": ""
+   }
+  ],
+  "before_scenario": [
+   {
+    "from": "Earlier complete normalized_result from capture_browser_scenario.",
+    "label": "Earlier browser scenario result",
+    "help": "The complete normalised result of the earlier browser scenario capture."
+   }
+  ],
+  "binary_architecture": [
+   {
+    "from": "Slice to read from a universal Mach-O binary_path; required for universal binaries and rejected otherwise",
+    "label": "Binary slice to read",
+    "help": "Required when the IL2CPP binary is a universal Mach-O, refused otherwise."
+   }
+  ],
+  "binary_path": [
+   {
+    "from": "Absolute path to the caller-selected matching 64-bit IL2CPP binary (Mach-O GameAssembly.dylib, PE GameAssembly.dll or ELF libil2cpp.so); static reading, never executed",
+    "label": "Path to the IL2CPP binary",
+    "help": "Absolute path to the matching 64-bit GameAssembly.dylib, GameAssembly.dll or libil2cpp.so; it is only read, never run."
+   }
+  ],
+  "boundary_id": [
+   {
+    "from": "Exact reconstruction boundary identifier to evaluate.",
+    "label": "Reconstruction boundary ID",
+    "help": "The exact ID of the boundary to evaluate."
+   }
+  ],
+  "browser": [
+   {
+    "from": "Required launch/connect selection. Launch uses the selected executable and an owned temporary profile; connect uses one loopback CDP endpoint and target.",
+    "label": "Launch or connect to a browser",
+    "help": "Required: launch runs the chosen browser executable with a temporary profile, or connect uses the browser's local debugging address and target."
+   }
+  ],
+  "capture": [
+   {
+    "from": "Optional retained artifacts and event families. Defaults to only a final sanitized URL; request screenshots, DOM, accessibility, history, storage, and event capture explicitly.",
+    "label": "What to capture",
+    "help": "Optional; by default only a sanitised final URL is kept, so ask for screenshots, DOM, accessibility, history, storage or events explicitly."
+   }
+  ],
+  "capture_path": [
+   {
+    "from": "Absolute local HAR, mitmproxy, Fiddler SAZ or aioquic qlog capture path.",
+    "label": "Path to the network capture",
+    "help": "Absolute path to a HAR, mitmproxy, Fiddler SAZ or aioquic qlog file."
+   }
+  ],
+  "capture_timeout_ms": [
+   {
+    "from": "Capture wall-clock deadline in milliseconds (default 30000), from decoder start through process exit. Omitted means 30000 and applies on the next capture. deadlineExpired returns no partial capture. Does not raise the fixed 33554432-byte input budget, 100663296-byte reply budget, or 64-level nesting cap. Those have no runtime override.",
+    "label": "Time limit for decoding the capture",
+    "help": "In milliseconds (default 30000), from decoder start to exit; on timeout nothing partial is returned, and size limits stay fixed."
+   }
+  ],
+  "cdp_endpoint": [
+   {
+    "from": "Literal loopback CDP endpoint: http://127.0.0.1:PORT, or ws://127.0.0.1:PORT/devtools/browser/ID.",
+    "label": "Browser's debugging address",
+    "help": "Written exactly as http://127.0.0.1:PORT or ws://127.0.0.1:PORT/devtools/browser/ID."
+   }
+  ],
+  "columns": [
+   {
+    "from": "Exact row columns in caller-selected order; requires table. Omit to sample all visible columns.",
+    "label": "Columns to sample",
+    "help": "Exact columns in the order you want; needs a table name, and leave empty to sample all visible columns."
+   }
+  ],
+  "command_timeout_ms": [
+   {
+    "from": "CDP WebSocket handshake and per-command response deadline in milliseconds (default 20000). Omitted means 20000 and applies on the next call. deadlineExpired for a handshake or command is not the caller observation window, not the 10000 ms CDP discovery response deadline, and not the 5000 ms cleanup grace. It also bounds passive script-source collection and the inspection/source-join phase that share this deadline. Does not raise the fixed protocol, retained-event, or source byte budgets. CDP discovery and cleanup grace have no runtime override.",
+    "label": "Time limit per browser command",
+    "help": "In milliseconds (default 20000) for connecting to the browser's debugging address and each command's reply; also limits script-source collection and inspection."
+   },
+   {
+    "from": "Deadline in milliseconds for each WABT version/analysis command (default 30000), not the whole inspection. Allow additional client time for all commands, file checks and cleanup. Input/output safety limits remain fixed.",
+    "label": "Time limit per WABT command",
+    "help": "In milliseconds (default 30000) for each command, not the whole inspection; safety limits on input and output stay fixed."
+   }
+  ],
+  "comparisons": [
+   {
+    "from": "Validated comparison Evidence records to aggregate.",
+    "label": "Comparison records to combine",
+    "help": "Each must be validated comparison evidence."
+   }
+  ],
+  "component": [
+   {
+    "from": "Explicit component to start (-n)",
+    "label": "Component to start",
+    "help": "The component named explicitly, as with the -n option."
+   }
+  ],
+  "contradicting_evidence_ids": [
+   {
+    "from": "Ordered Evidence identifiers for the contradicting observations.",
+    "label": "Contradicting evidence IDs",
+    "help": "The IDs of the contradicting observations, in order."
+   }
+  ],
+  "coverage": [
+   {
+    "from": "Exact reconstruction-coverage commitment to verify.",
+    "label": "Coverage commitment to verify",
+    "help": "The exact reconstruction-coverage commitment."
+   }
+  ],
+  "data_uri": [
+   {
+    "from": "Intent data URI (-d)",
+    "label": "Intent data URI",
+    "help": "As with the -d option."
+   }
+  ],
+  "decode_as": [
+   {
+    "from": "Explicit TShark decode-as selections, e.g. tcp.port==8888,http",
+    "label": "TShark decode-as selections",
+    "help": "Explicit choices, for example tcp.port==8888,http."
+   }
+  ],
+  "decode_timeout_ms": [
+   {
+    "from": "Source-map decode deadline in milliseconds (default 20000), for the owned codec process. Omitted means 20000 and applies on the next trace_web_source_location call. deadlineExpired returns no partial mapping. Does not raise the fixed 4 MiB map budget, 32 MiB reply budget, or 192 MiB codec heap. Those have no runtime override.",
+    "label": "Time limit for source-map decoding",
+    "help": "In milliseconds (default 20000); on timeout no partial mapping is returned, and size and memory limits stay fixed."
+   }
+  ],
+  "decoders": [
+   {
+    "from": "sigrok decoder stack, options and channel assignments, e.g. uart:rx=RX:baudrate=9600",
+    "label": "Decoders, options and channels",
+    "help": "The sigrok decoder stack with its options and channel assignments, for example uart:rx=RX:baudrate=9600."
+   }
+  ],
+  "detail": [
+   {
+    "from": "complete returns all metadata inline; summary retains complete Evidence and returns build identity and counts for subsequent retained Go views.",
+    "label": "How much detail to return",
+    "help": "'complete' puts all metadata in the reply; 'summary' gives build identity and counts, keeping the full result for later Go views."
+   },
+   {
+    "from": "complete returns the complete analysis Evidence inline. summary retains that complete Evidence in this session and returns its inspect_analysis_view summary; inspect pages, items or facets through normalized_result.parent_evidence_id.",
+    "label": "How much detail to return",
+    "help": "'complete' puts the full analysis in the reply; 'summary' keeps it in this session and returns a summary."
+   },
+   {
+    "from": "summary (default) retains complete Evidence and returns identity and collection counts; complete returns every image, type, method, member, parameter and string-literal row inline",
+    "label": "How much detail to return",
+    "help": "'summary' (the default) returns identity and counts, keeping the full result; 'complete' returns every image, type, method, member, parameter and string-literal row."
+   }
+  ],
+  "direction": [
+   {
+    "from": "Direction in which to traverse or compare relationships.",
+    "label": "Direction to follow",
+    "help": "The direction in which to follow or compare relationships."
+   }
+  ],
+  "display_filter": [
+   {
+    "from": "Optional Wireshark display filter (-Y), applied within the read limit",
+    "label": "Wireshark display filter",
+    "help": "Optional, as with -Y; applied only to packets within the read limit."
+   }
+  ],
+  "dry_run": [
+   {
+    "from": "Report what the bundle would hold without writing anything.",
+    "label": "Preview only, write nothing",
+    "help": "Reports what the bundle would hold, without writing anything."
+   }
+  ],
+  "duration_ms": [
+   {
+    "from": "Observation window; the process is killed if it is still running.",
+    "label": "How long to observe",
+    "help": "In milliseconds; the process is killed if it is still running at the end."
+   }
+  ],
+  "encoding": [
+   {
+    "from": "Raw bytes or UTF-8 hex with optional 0x prefix and outer ASCII whitespace",
+    "label": "Encoding of the input",
+    "help": "Raw bytes, or UTF-8 hex text that may start with 0x and have whitespace around it."
+   }
+  ],
+  "entry_point": [
+   {
+    "from": "Caller-supplied load and entry address (0xhex). File offset 0 is mapped here. Required with format=raw-binary; rejected otherwise. Optional with format=gamecube-dol; must equal the DOL header entry.",
+    "label": "Load and entry address",
+    "help": "Written as 0x hex, where file offset 0 is mapped; required for 'raw-binary', optional for 'gamecube-dol' (matching its header), else refused."
+   }
+  ],
+  "environment": [
+   {
+    "from": "Optional deterministic browser settings. Defaults to 1280x720, en-US, UTC, light mode, reduced motion, and blocked service workers.",
+    "label": "Browser settings",
+    "help": "Optional fixed settings; by default 1280x720, en-US, UTC, light mode, reduced motion and service workers blocked."
+   },
+   {
+    "from": "Overrides on top of the environment REA runs with.",
+    "label": "Environment overrides",
+    "help": "Applied on top of the environment the engine already runs with."
+   }
+  ],
+  "executable_path": [
+   {
+    "from": "Absolute local filesystem path for the Electron executable; relative paths are rejected.",
+    "label": "Path to the Electron executable",
+    "help": "Must be an absolute path."
+   }
+  ],
+  "expected_revision": [
+   {
+    "from": "Expected revision used to reject stale or mismatched input.",
+    "label": "Expected revision",
+    "help": "Used to refuse input that is out of date or does not match."
+   }
+  ],
+  "expected_sha256": [
+   {
+    "from": "Require the current full-file digest; mandatory when selecting inventory object_ids",
+    "label": "Expected SHA-256 of the file",
+    "help": "The current SHA-256 of the whole file; required when you choose inventory object IDs."
+   }
+  ],
+  "extras": [
+   {
+    "from": "Typed intent extras (--es/--ez/--ei/--el/--ef)",
+    "label": "Intent extras",
+    "help": "Typed extras, as with --es, --ez, --ei, --el and --ef."
+   }
+  ],
+  "fields": [
+   {
+    "from": "TShark field names to return, e.g. ip.addr, usb.endpoint_address, btatt.opcode; frame.number is always included",
+    "label": "TShark fields to return",
+    "help": "Field names such as ip.addr, usb.endpoint_address or btatt.opcode; frame.number is always included."
+   }
+  ],
+  "format": [
+   {
+    "from": "Declared input artifact format.",
+    "label": "Input format",
+    "help": "The format you declare for the input."
+   },
+   {
+    "from": "Explicit interpretation: dos-com or raw-binary (headerless), or gamecube-dol (GameCube/Wii DOL, never auto-detected). Omission preserves header-based detection.",
+    "label": "Read the file as",
+    "help": "'dos-com' or 'raw-binary' (no header), or 'gamecube-dol' (GameCube/Wii DOL, never auto-detected); leave empty to detect from the header."
+   }
+  ],
+  "generic_instances": [
+   {
+    "from": "Also link generic method instances (genericMethodTable rows) to code addresses with Il2CppDumper-style Type<Args>$$Method<Args> names; needs binary_path",
+    "label": "Also link generic method instances",
+    "help": "Links them to code addresses with Il2CppDumper-style names; needs the IL2CPP binary path."
+   }
+  ],
+  "hash": [
+   {
+    "from": "header reads declarations only; full streams all bytes for SHA-256",
+    "label": "Header only, or full SHA-256",
+    "help": "'header' reads only the declarations; 'full' reads every byte to compute the SHA-256."
+   }
+  ],
+  "importer_url": [
+   {
+    "from": "Explicit HTTP(S) module URL; useful when captured inline/base context is unknown",
+    "label": "Module URL",
+    "help": "An explicit HTTP(S) URL, useful when the captured inline or base context is unknown."
+   }
+  ],
+  "include_accessibility_text": [
+   {
+    "from": "Whether to include accessibility text in the result.",
+    "label": "Include accessibility text",
+    "help": ""
+   }
+  ],
+  "include_console_text": [
+   {
+    "from": "Whether to include console text in the result.",
+    "label": "Include console text",
+    "help": ""
+   }
+  ],
+  "include_debugger_context": [
+   {
+    "from": "Add core-only mapping candidates through caller-supplied GDB/pwndbg",
+    "label": "Add GDB/pwndbg mapping candidates",
+    "help": "Adds core-only mapping candidates through GDB or pwndbg that you supply."
+   }
+  ],
+  "include_json_body_shapes": [
+   {
+    "from": "Whether to include json body shapes in the result.",
+    "label": "Include JSON body shapes",
+    "help": ""
+   }
+  ],
+  "include_script_sources": [
+   {
+    "from": "Whether to include script sources in the result.",
+    "label": "Include script sources",
+    "help": ""
+   }
+  ],
+  "include_storage_fingerprints": [
+   {
+    "from": "Whether to include storage fingerprints in the result.",
+    "label": "Include storage fingerprints",
+    "help": ""
+   }
+  ],
+  "include_storage_keys": [
+   {
+    "from": "Whether to include storage keys in the result.",
+    "label": "Include storage keys",
+    "help": ""
+   }
+  ],
+  "include_websocket_shapes": [
+   {
+    "from": "Whether to include websocket shapes in the result.",
+    "label": "Include WebSocket shapes",
+    "help": ""
+   }
+  ],
+  "input_format": [
+   {
+    "from": "Explicit sigrok input format and options; omitted means autodetection",
+    "label": "Input format and options",
+    "help": "The sigrok input format and its options; leave empty to detect it automatically."
+   }
+  ],
+  "input_path": [
+   {
+    "from": "Absolute path to the JavaScript application on the machine running REA.",
+    "label": "Path to the JavaScript app",
+    "help": "An absolute path on the computer that runs the analysis."
+   }
+  ],
+  "layout": [
+   {
+    "from": "address names files by canonical address. dwarf asks for compilation-unit paths and is reported unavailable when the provider has no such fact.",
+    "label": "How to name the files",
+    "help": "'address' names files by canonical address; 'dwarf' uses compilation-unit paths, or is reported unavailable if the provider lacks them."
+   }
+  ],
+  "left": [
+   {
+    "from": "Exact complete inspect_wasm_artifact Evidence or retained session reference",
+    "label": "Left WASM inspection result",
+    "help": "The exact, complete result of inspecting a WASM file, or a reference to it kept in this session."
+   },
+   {
+    "from": "Left list_procedures Evidence or exact retained reference",
+    "label": "Left function list",
+    "help": "A function-listing result for the left side, or an exact reference to one kept in this session."
+   },
+   {
+    "from": "Left-hand input used for comparison or differential execution.",
+    "label": "Left-hand input",
+    "help": "The left side of the comparison or differential execution."
+   }
+  ],
+  "left_bundle_path": [
+   {
+    "from": "Absolute local filesystem path to the left Evidence bundle.",
+    "label": "Path to the left evidence bundle",
+    "help": "Must be an absolute path."
+   }
+  ],
+  "left_module_path": [
+   {
+    "from": "Local filesystem path for left module.",
+    "label": "Path to the left module",
+    "help": ""
+   }
+  ],
+  "left_observations": [
+   {
+    "from": "Optional same-context list_names, procedure_info, read_bytes or analyze_function Evidence",
+    "label": "Extra results for the left side",
+    "help": "Optional results from the same context: name lists, function info, byte reads or function analyses."
+   }
+  ],
+  "limit": [
+   {
+    "from": "Maximum functions to attempt on this call after skipping verified files and functions recorded as external. Further matches remain for a later resume.",
+    "label": "Maximum functions to try this run",
+    "help": "Counted after skipping verified files and functions recorded as external; the rest remain for a later resume."
+   }
+  ],
+  "line_limit": [
+   {
+    "from": "Return at most this many output lines; default 50. Null explicitly returns all remaining lines within producer limits. Lines are not annotation counts.",
+    "label": "Maximum output lines to return",
+    "help": "Default 50, counting lines, not annotations; null returns all remaining lines within the tool's limits."
+   }
+  ],
+  "line_offset": [
+   {
+    "from": "Skip this many literal LF-separated output lines; default 0",
+    "label": "Output lines to skip",
+    "help": "Counted by line feed (LF) characters; default 0."
+   }
+  ],
+  "manifest_path": [
+   {
+    "from": "Absolute export_web_scripts manifest path",
+    "label": "Path to the scripts manifest",
+    "help": "Absolute path to the manifest from the web scripts export."
+   },
+   {
+    "from": "Absolute path to an export_web_scripts manifest",
+    "label": "Path to the scripts manifest",
+    "help": "Absolute path to a manifest from the web scripts export."
+   }
+  ],
+  "match_limit": [
+   {
+    "from": "Return at most this many matching packets after filtering; default 50. Null explicitly returns all remaining matches within producer resource limits.",
+    "label": "Maximum matching packets to return",
+    "help": "Counted after filtering, default 50; null returns all remaining matches within the tool's resource limits."
+   }
+  ],
+  "match_offset": [
+   {
+    "from": "Skip this many matching packets after filtering; default 0",
+    "label": "Matching packets to skip",
+    "help": "Counted after filtering; default 0."
+   }
+  ],
+  "max_atoms": [
+   {
+    "from": "Maximum atom-table entries to decode; exceeding the budget fails without partial success",
+    "label": "Maximum atom-table entries to decode",
+    "help": "Going over it fails with no partial result."
+   }
+  ],
+  "max_callbacks": [
+   {
+    "from": "Maximum non-null TLS callbacks to examine; exceeding the budget fails without partial success",
+    "label": "Maximum TLS callbacks to examine",
+    "help": "Counts only non-null callbacks; going over it fails with no partial result."
+   }
+  ],
+  "max_capture_age_ms": [
+   {
+    "from": "Maximum permitted capture age ms for this operation.",
+    "label": "Maximum capture age",
+    "help": "How old a capture may be, in milliseconds."
+   }
+  ],
+  "max_chunks": [
+   {
+    "from": "Maximum IFF chunks to examine; exceeding the budget fails without partial success",
+    "label": "Maximum IFF chunks to examine",
+    "help": "Going over it fails with no partial result."
+   }
+  ],
+  "max_depth": [
+   {
+    "from": "Extraction depth; reaching it yields partial analysis",
+    "label": "Maximum extraction depth",
+    "help": "Reaching it gives a partial analysis."
+   }
+  ],
+  "max_dlls": [
+   {
+    "from": "Maximum import and delay-load descriptors to examine; exceeding the budget fails without partial success",
+    "label": "Maximum import descriptors to examine",
+    "help": "Counts import and delay-load descriptors; going over it fails with no partial result."
+   }
+  ],
+  "max_entries": [
+   {
+    "from": "Maximum WIN_CERTIFICATE entries to examine; exceeding the budget fails without partial success",
+    "label": "Maximum certificate entries to examine",
+    "help": "Counts WIN_CERTIFICATE entries; going over it fails with no partial result."
+   },
+   {
+    "from": "Maximum permitted entries for this operation.",
+    "label": "Maximum entries allowed",
+    "help": ""
+   },
+   {
+    "from": "Maximum resource directory entries to examine; exceeding the budget fails without partial success",
+    "label": "Maximum resource entries to examine",
+    "help": "Counts resource directory entries; going over it fails with no partial result."
+   }
+  ],
+  "max_events": [
+   {
+    "from": "Stop observing and kill the process after this many recorded entries.",
+    "label": "Maximum entries to record",
+    "help": "After this many, observing stops and the process is killed."
+   }
+  ],
+  "max_file_bytes": [
+   {
+    "from": "Maximum stable artifact bytes to read (default 256 MiB)",
+    "label": "Maximum file bytes to read",
+    "help": "In bytes; default 256 MiB."
+   },
+   {
+    "from": "Maximum stable artifact bytes to read (default 64 MiB)",
+    "label": "Maximum file bytes to read",
+    "help": "In bytes; default 64 MiB."
+   }
+  ],
+  "max_functions": [
+   {
+    "from": "Maximum imported functions to examine across every table; exceeding the budget fails without partial success",
+    "label": "Maximum imported functions to examine",
+    "help": "Counted across all tables; going over it fails with no partial result."
+   }
+  ],
+  "max_heap_mb": [
+   {
+    "from": "Heap phase: maximum V8 old-space for the isolated inert-script analyzer, in MiB (default 1024, range 128..16384). Omitted means 1024 and applies on the next call. This is not a total process RSS limit, not analysis_timeout_ms, and not total_analysis_timeout_ms. Bun ignores V8 flags; Windows Bun uses an owned process commit limit plus a 512 MiB runtime reserve, while other Bun hosts have no enforced memory limit. Raising max_heap_mb does not raise the fixed worker protocol or result byte budgets.",
+    "label": "Heap limit for the script analyser",
+    "help": "Maximum V8 old-space heap in MiB, default 1024, from 128 to 16384; not a limit on the whole process."
+   },
+   {
+    "from": "Maximum V8 old-space heap in MiB for the isolated JavaScript source analyzer; defaults to 1024. This does not change the CLI/MCP process heap. When REA runs on Bun, which ignores V8 heap flags, Windows instead limits the analyzer's committed memory to this budget plus a 512 MiB runtime reserve; other Bun hosts enforce no limit.",
+    "label": "Heap limit for the JavaScript analyser",
+    "help": "Maximum V8 old-space heap in MiB, default 1024; it does not change the main process's heap."
+   }
+  ],
+  "max_nodes": [
+   {
+    "from": "Maximum accessibility nodes per capture; increase for large windows.",
+    "label": "Maximum accessibility nodes per capture",
+    "help": "Raise it for large windows."
+   }
+  ],
+  "max_output_bytes": [
+   {
+    "from": "Staging file-byte budget, checked during extraction; transient overshoot is possible",
+    "label": "Size limit for extracted files",
+    "help": "In bytes, checked during extraction in the staging area, so it may briefly be exceeded."
+   }
+  ],
+  "max_output_files": [
+   {
+    "from": "Staging entry budget, including directories and links",
+    "label": "Maximum entries to extract",
+    "help": "Counts staging entries, including folders and links."
+   }
+  ],
+  "max_probe_bytes": [
+   {
+    "from": "Maximum permitted probe bytes for this operation.",
+    "label": "Maximum bytes to probe",
+    "help": ""
+   }
+  ],
+  "max_semantic_nodes": [
+   {
+    "from": "Maximum retained semantic nodes across the application; defaults to 100000. Worker heap and parent result admission remain enforced.",
+    "label": "Maximum semantic nodes kept",
+    "help": "Across the whole application, default 100000; memory and result limits still apply."
+   }
+  ],
+  "max_semantic_nodes_per_file": [
+   {
+    "from": "Maximum retained semantic nodes per source file; defaults to 20000, additionally bounded by max_semantic_nodes and memory/transfer limits.",
+    "label": "Maximum semantic nodes per file",
+    "help": "Default 20000; also capped by the overall node maximum and by memory and transfer limits."
+   }
+  ],
+  "max_semantic_unknowns": [
+   {
+    "from": "Maximum retained semantic unknown records across the application; defaults to 100000. Omitted emission occurrences are counted by family and reason.",
+    "label": "Maximum semantic unknowns kept",
+    "help": "Across the whole application, default 100000; records left out are counted by family and reason."
+   }
+  ],
+  "max_semantic_unknowns_per_file": [
+   {
+    "from": "Maximum retained semantic unknown records per source file; defaults to 20000, additionally bounded by max_semantic_unknowns and memory/transfer limits.",
+    "label": "Maximum semantic unknowns per file",
+    "help": "Default 20000; also capped by the overall unknowns maximum and by memory and transfer limits."
+   }
+  ],
+  "name": [
+   {
+    "from": "Case-sensitive literal substring of the provider function name.",
+    "label": "Part of the function name",
+    "help": "Exact, case-sensitive text that appears in the provider's function name."
+   },
+   {
+    "from": "Env folder and env id (kebab-case). Default: the manifest's name; required when the capture's origin is a loopback or IP address.",
+    "label": "Environment name",
+    "help": "Folder and ID name in kebab-case; defaults to the manifest's name, required when the origin is a loopback or IP address."
+   }
+  ],
+  "namespace": [
+   {
+    "from": "Case-sensitive prefix of the provider function name, including any separator such as Foo:: or Class.",
+    "label": "Start of the function name",
+    "help": "Case-sensitive, including any separator, such as the :: in Foo:: or a trailing dot."
+   }
+  ],
+  "native_command_timeout_ms": [
+   {
+    "from": "Wall-clock budget in milliseconds for each macOS native command in this call (otool, lipo, codesign, plutil, swift-demangle, and the other allowlisted Xcode tools). Omitted means 60000. Integer from 1 to 2147483647. Applies on the next call. Does not raise the fixed 67108864-byte output allowance or the 65536-byte failure-diagnostic excerpt. Named native_command_timeout_ms rather than command_timeout_ms because command_timeout_ms is the separate one-shot objdump and rizin deadline (default 120000).",
+    "label": "Time limit per macOS command",
+    "help": "In milliseconds (default 60000) for each macOS tool such as otool, lipo or swift-demangle; output limits stay fixed."
+   }
+  ],
+  "native_observations": [
+   {
+    "from": "Native function or export Evidence records",
+    "label": "Native function or export results",
+    "help": ""
+   }
+  ],
+  "native_ui_deadline_ms": [
+   {
+    "from": "Deadline in milliseconds for this UI observation or scenario, including helper preparation and captures. Omitted means 180000. Integer from 1 to 2147483647. Applies on the next call. Does not raise the fixed 67108864-byte scenario output allowance or the 180000 ms cap on one wait step. A partial observation may already be retained when this deadline expires.",
+    "label": "Time limit for UI observation",
+    "help": "In milliseconds (default 180000), including helper setup and captures; a partial result may be kept if it runs out."
+   }
+  ],
+  "normalization": [
+   {
+    "from": "Exact-literal rules committed in the comparison result.",
+    "label": "Normalisation rules",
+    "help": "Exact-text rules, recorded in the comparison result."
+   }
+  ],
+  "object_ids": [
+   {
+    "from": "Decode only these inventory IDs; IDs are scoped to the artifact SHA-256",
+    "label": "Object IDs to decode",
+    "help": "Only these inventory IDs are decoded; the IDs are tied to the file's SHA-256."
+   }
+  ],
+  "output_directory": [
+   {
+    "from": "Absolute output directory. The parent must exist. The directory itself must be absent unless resume is true. One run at a time may use a directory; a second run is refused while the first holds it.",
+    "label": "Folder to write into",
+    "help": "Absolute; the parent must exist, the folder must not (unless resuming), and only one run may use it at once."
+   },
+   {
+    "from": "Absolute, absent output directory for the bundle folder; parent must exist.",
+    "label": "Folder to write the bundle into",
+    "help": "Absolute path to a folder that must not exist yet; its parent must."
+   },
+   {
+    "from": "Absolute, absent output directory; parent must exist",
+    "label": "Folder to write into",
+    "help": "Absolute path to a folder that must not exist yet; its parent must."
+   }
+  ],
+  "overwrite": [
+   {
+    "from": "Whether an existing destination may be replaced.",
+    "label": "Replace the destination if it exists",
+    "help": ""
+   }
+  ],
+  "package_tarball": [
+   {
+    "from": "Absolute path of a packed rea-agents tarball the bundle installs instead of the registry package of this version.",
+    "label": "Package tarball to install",
+    "help": "Absolute path to a packed rea-agents tarball that the bundle installs instead of this version's registry package."
+   }
+  ],
+  "packet_limit": [
+   {
+    "from": "Maximum input packets to read before filtering; omitted scans to EOF within resource limits",
+    "label": "Maximum packets to read",
+    "help": "Counted before filtering; leave empty to read to the end of the file, within resource limits."
+   }
+  ],
+  "path": [
+   {
+    "from": "Absolute filesystem path to a BEAM file",
+    "label": "Path to the BEAM file",
+    "help": "Must be an absolute path."
+   },
+   {
+    "from": "Absolute filesystem path to a PE image",
+    "label": "Path to the PE file",
+    "help": "Must be an absolute path."
+   },
+   {
+    "from": "Absolute filesystem path to a PE or ELF image",
+    "label": "Path to PE or ELF file",
+    "help": "Must be an absolute path."
+   },
+   {
+    "from": "Absolute filesystem path to a Unity IL2CPP global-metadata.dat file",
+    "label": "Path to the IL2CPP metadata file",
+    "help": "Absolute path to a Unity global-metadata.dat file."
+   },
+   {
+    "from": "Absolute filesystem path to a macOS .app bundle, Electron Framework binary, Windows PE executable, or Linux ELF executable",
+    "label": "Path to the app or executable",
+    "help": "Absolute path to a macOS .app bundle, Electron Framework binary, Windows PE or Linux ELF executable."
+   },
+   {
+    "from": "Absolute filesystem path to a supplied Linux ELF core",
+    "label": "Path to the core file",
+    "help": "Absolute path to a Linux ELF core you supply."
+   },
+   {
+    "from": "Absolute filesystem path to the selected binary",
+    "label": "Path to the binary",
+    "help": "Must be an absolute path."
+   },
+   {
+    "from": "Absolute filesystem path to the selected executable or library",
+    "label": "Path to the executable or library",
+    "help": "Must be an absolute path."
+   },
+   {
+    "from": "Absolute local capture path",
+    "label": "Path to the capture file",
+    "help": "Must be an absolute path."
+   },
+   {
+    "from": "Absolute local filesystem path for the analysis target; relative paths are rejected.",
+    "label": "Path to analyse",
+    "help": "Must be an absolute path."
+   },
+   {
+    "from": "Absolute local filesystem path for the evidence bundle to import; relative paths are rejected.",
+    "label": "Path to the evidence bundle",
+    "help": "The bundle to import; must be an absolute path."
+   },
+   {
+    "from": "Absolute local filesystem path for the exported evidence bundle; relative paths are rejected.",
+    "label": "Where to save the evidence bundle",
+    "help": "Must be an absolute path."
+   },
+   {
+    "from": "Absolute local firmware file; never executed. Relative paths are rejected.",
+    "label": "Path to the firmware file",
+    "help": "Must be an absolute path; the file is never run."
+   },
+   {
+    "from": "Absolute local recording path",
+    "label": "Path to the recording",
+    "help": "Must be an absolute path."
+   },
+   {
+    "from": "Absolute path to an offline SQLite database snapshot",
+    "label": "Path to the SQLite database",
+    "help": "Absolute path to an offline snapshot of the database."
+   },
+   {
+    "from": "Absolute path to caller-selected local bytecode carrier",
+    "label": "Path to the bytecode file",
+    "help": "Absolute path to a local file holding the bytecode."
+   },
+   {
+    "from": "Absolute selected local WASM artifact path",
+    "label": "Path to the WASM file",
+    "help": "Must be an absolute path."
+   },
+   {
+    "from": "Local filesystem path used by this operation.",
+    "label": "Local path to use",
+    "help": ""
+   },
+   {
+    "from": "Selected local APK/ZIP/AAB; static inspection only",
+    "label": "Path to APK, ZIP or AAB",
+    "help": "It is only inspected, never run."
+   }
+  ],
+  "provider_id": [
+   {
+    "from": "Exact deep-analysis provider ID, or automatic selection when omitted.",
+    "label": "Analysis provider ID",
+    "help": "The exact analysis provider ID; leave empty to choose one automatically."
+   }
+  ],
+  "publication_timeout_ms": [
+   {
+    "from": "Publication and final cleanup budget in milliseconds, started after extraction and inventory; increase for a slow destination",
+    "label": "Time limit for publishing",
+    "help": "In milliseconds, for publishing and final cleanup after extraction and inventory; raise it for a slow destination."
+   }
+  ],
+  "pwntools_timeout_ms": [
+   {
+    "from": "Deadline in milliseconds for each owned pwntools command in this call. Omitted means 30000. Integer from 1 to 2147483647. Applies on the next call. Does not raise cpuSeconds 30 or the output (67108864 bytes), diagnostic (1048576 bytes), or address-space (3221225472 bytes) allowances. Artifact admission stays REA_PWNTOOLS_MAX_INPUT_BYTES (default 33554432 bytes).",
+    "label": "Time limit per pwntools command",
+    "help": "In milliseconds (default 30000); it does not raise the fixed CPU, output, diagnostic or address-space limits."
+   }
+  ],
+  "query": [
+   {
+    "from": "Non-empty feature or text query to investigate.",
+    "label": "Feature or text to investigate",
+    "help": "Must not be empty."
+   }
+  ],
+  "range": [
+   {
+    "from": "Explicit file-byte interval; omit to extract the whole file",
+    "label": "Byte range to extract",
+    "help": "Leave empty to extract the whole file."
+   }
+  ],
+  "record_ordinals": [
+   {
+    "from": "Zero-based producer record ordinals, in caller-selected order. Omit to inspect every record.",
+    "label": "Record numbers to inspect",
+    "help": "Zero-based, in the order you choose; leave empty to inspect every record."
+   }
+  ],
+  "resume": [
+   {
+    "from": "Continue a journal for the same target SHA-256, provider, analysis profile, and layout. Both digests must be known. Verified files and functions recorded as external are skipped, conflicting files are left unchanged, and functions not yet tried run before retries of recorded failures.",
+    "label": "Continue an existing journal",
+    "help": "For the same file, provider, profile and layout; skips verified files and runs untried functions before retrying failures."
+   }
+  ],
+  "right": [
+   {
+    "from": "Exact complete inspect_wasm_artifact Evidence or retained session reference",
+    "label": "Right WASM inspection result",
+    "help": "The exact, complete result of inspecting a WASM file, or a reference to it kept in this session."
+   },
+   {
+    "from": "Right list_procedures Evidence or exact retained reference",
+    "label": "Right function list",
+    "help": "A function-listing result for the right side, or an exact reference to one kept in this session."
+   },
+   {
+    "from": "Right-hand input used for comparison or differential execution.",
+    "label": "Right-hand input",
+    "help": "The right side of the comparison or differential execution."
+   }
+  ],
+  "right_bundle_path": [
+   {
+    "from": "Absolute local filesystem path to the right Evidence bundle.",
+    "label": "Path to the right evidence bundle",
+    "help": "Must be an absolute path."
+   }
+  ],
+  "right_module_path": [
+   {
+    "from": "Local filesystem path for right module.",
+    "label": "Path to the right module",
+    "help": ""
+   }
+  ],
+  "right_observations": [
+   {
+    "from": "Optional same-context list_names, procedure_info, read_bytes or analyze_function Evidence",
+    "label": "Extra results for the right side",
+    "help": "Optional results from the same context: name lists, function info, byte reads or function analyses."
+   }
+  ],
+  "row_limit": [
+   {
+    "from": "Selected-table sample size, default 20; subject to byte and worker resource limits",
+    "label": "Rows to sample",
+    "help": "From the chosen table, default 20; byte and worker resource limits still apply."
+   }
+  ],
+  "schema_scope": [
+   {
+    "from": "Default: compact inventory without a table, or detailed selected-table schema with a table. selected_table requires table. Database explicitly expands all stored declarations and supported columns.",
+    "label": "How much schema to show",
+    "help": "By default a short inventory, or a given table's detailed schema; 'selected_table' needs a table; 'database' expands all declarations and columns."
+   }
+  ],
+  "scope": [
+   {
+    "from": "Explicit interface selection; static equality does not establish runtime compatibility",
+    "label": "Which interface to compare",
+    "help": "A static match does not prove they are compatible at run time."
+   }
+  ],
+  "script_index": [
+   {
+    "from": "Zero-based index in manifest.scripts",
+    "label": "Script number in the manifest",
+    "help": "Zero-based position in the manifest's scripts list."
+   }
+  ],
+  "secrets": [
+   {
+    "from": "Optional environment-variable references for values used in actions, URLs, storage, or replay, and for redacting matching observed text. Secret values are never supplied inline.",
+    "label": "Secrets from environment variables",
+    "help": "Optional environment-variable references, never the values themselves, used in actions, URLs, storage or replay and to hide matching observed text."
+   }
+  ],
+  "sensitive_values": [
+   {
+    "from": "Literal text excluded from capture payloads, byte/numeric projections, producer coordinates, artifact paths/digests and diagnostic text. Declaration strings are never persisted in Evidence parameters. Canonical contract keys, enums and provider identities remain intact.",
+    "label": "Sensitive text to keep out",
+    "help": "Exact text kept out of payloads, paths, digests and diagnostics; the values themselves are never saved with the result."
+   }
+  ],
+  "serial": [
+   {
+    "from": "Device serial exactly as `adb devices` reports it",
+    "label": "Device serial number",
+    "help": "Exactly as the adb devices command lists it."
+   }
+  ],
+  "snapshot_path": [
+   {
+    "from": "Absolute local filesystem path for the analysis snapshot; relative paths are rejected.",
+    "label": "Path for the analysis snapshot",
+    "help": "Must be an absolute path."
+   }
+  ],
+  "source": [
+   {
+    "from": "The capture the environment is built from: capture_browser_scenario Evidence, or HAR inspect_web_network_capture Evidence.",
+    "label": "Capture to build from",
+    "help": "The result of a browser scenario capture, or of inspecting a HAR network capture."
+   }
+  ],
+  "source_map_fetch_timeout_ms": [
+   {
+    "from": "Source-map fetch deadline in milliseconds (default 30000). Omitted means 30000 and applies on the next fetch. A fetch overrun is an item limitation (fetch_failed), not a thrown analysis timeout. Does not raise the fixed 64 MiB response budget or the source-map decode deadline. The response budget has no runtime override.",
+    "label": "Time limit per source-map fetch",
+    "help": "In milliseconds (default 30000); a fetch that runs over is noted as fetch_failed, not as an analysis timeout."
+   }
+  ],
+  "source_paths": [
+   {
+    "from": "Exact relevant file paths from the artifact inventory, relative to the application root, analyzed in first-request order before unselected scopes; no globs or implicit dependencies. Omit to analyze all sources.",
+    "label": "Source files to analyse first",
+    "help": "Exact paths relative to the app root, in your order, no wildcards or implied dependencies; leave empty to analyse all sources."
+   }
+  ],
+  "start_url": [
+   {
+    "from": "Required initial HTTP(S) URL. Query values must be declared separately as public literals or secret references.",
+    "label": "Starting URL",
+    "help": "Required, HTTP or HTTPS; declare query values separately, as public text or secret references."
+   }
+  ],
+  "status": [
+   {
+    "from": "Current lifecycle or verification status.",
+    "label": "Current lifecycle or verification status",
+    "help": ""
+   }
+  ],
+  "storage": [
+   {
+    "from": "Optional initial cookies, local storage, or session storage. Defaults to empty; every supplied value and origin must be declared and within the allowed origins.",
+    "label": "Starting cookies and storage",
+    "help": "Optional cookies, local or session storage, empty by default; every value and origin must be declared and within the allowed origins."
+   }
+  ],
+  "supporting_evidence_ids": [
+   {
+    "from": "Ordered Evidence identifiers for the supporting observations.",
+    "label": "Supporting evidence IDs",
+    "help": "The IDs of the supporting observations, in order."
+   }
+  ],
+  "symbols": [
+   {
+    "from": "Ordered Swift symbols to demangle.",
+    "label": "Swift symbols to demangle, in order",
+    "help": ""
+   }
+  ],
+  "table": [
+   {
+    "from": "Exact ordinary table name; views and virtual/shadow tables are not executed",
+    "label": "Table name",
+    "help": "An exact, ordinary table name; views and virtual or shadow tables are not run."
+   }
+  ],
+  "target_id": [
+   {
+    "from": "Exact CDP target identifier selected from the endpoint's target listing.",
+    "label": "Browser target ID",
+    "help": "The exact ID, chosen from the targets listed at the browser's debugging address."
+   }
+  ],
+  "targets": [
+   {
+    "from": "Decode only exact target declarations, preserving all inventory rows",
+    "label": "Targets to decode",
+    "help": "Only exact target declarations are decoded; every inventory row is still kept."
+   }
+  ],
+  "template_rules": [
+   {
+    "from": "Opt-in template rules, each at most once; [] applies only the format rules. Default: after-uid-literal, opaque-token, sibling-variance and prefix-variance.",
+    "label": "Template rules to switch on",
+    "help": "Each at most once; by default after-uid-literal, opaque-token, sibling-variance and prefix-variance; an empty list applies only the format rules."
+   }
+  ],
+  "timeout_ms": [
+   {
+    "from": "Deadline in milliseconds for the owned EVMole worker command (default 30000), not carrier acquisition or final reply reads. An integer from 1 to 2147483647 applies on the next call. Fixed input, reply, diagnostic, address-space, and CPU allowances stay unchanged.",
+    "label": "Time limit for the EVMole command",
+    "help": "In milliseconds (default 30000) for the EVMole command only, not fetching the input or reading the final reply."
+   }
+  ],
+  "total_analysis_timeout_ms": [
+   {
+    "from": "Total analysis deadline phase: maximum time for all captured-script analysis, in milliseconds (default 300000, range 1..2147483647). Omitted means 300000. This is not the per-script analysis_timeout_ms, not capture, and not source-map fetch. A per-script timeout above this total is rejected. Unstarted scripts remain explicit unknowns. Applies on the next call.",
+    "label": "Total time limit for all scripts",
+    "help": "In milliseconds (default 300000), for analysing all captured scripts, not capture or source-map fetching; unstarted scripts stay unknown."
+   }
+  ],
+  "two_pass": [
+   {
+    "from": "Use two-pass analysis for fields requiring later packets; false requests a single pass",
+    "label": "Use two-pass analysis",
+    "help": "For fields that need later packets; when off, a single pass is used."
+   }
+  ],
+  "unknown_id": [
+   {
+    "from": "Exact residual-unknown identifier.",
+    "label": "Open question ID",
+    "help": "The exact ID of the open question (REA's unknown)."
+   }
+  ],
+  "view": [
+   {
+    "from": "Return this selected page with compact model context, retaining complete Evidence; requires summary detail",
+    "label": "Page to return",
+    "help": "Returns this page with brief model context, keeping the full result; needs detail set to 'summary'."
+   }
+  ],
+  "worker_timeout_ms": [
+   {
+    "from": "Deadline in milliseconds for worker startup, queries and reply writing (default 30000), not snapshot acquisition or the whole call. Allow client headroom for acquisition, reply reads, cleanup and delivery. Fixed byte/heap limits do not change.",
+    "label": "Time limit for the worker",
+    "help": "In milliseconds (default 30000) for worker startup, queries and writing the reply, not the whole call; byte and heap limits stay fixed."
+   }
+  ]
+ },
+ "names": {
+  "detail": "How much detail",
+  "limit": "At most this many",
+  "count": "How many",
+  "observation_ms": "How long to watch, in milliseconds",
+  "duration_ms": "How long, in milliseconds",
+  "settle_ms": "Time to let it settle, in milliseconds",
+  "timeout_ms": "Time limit, in milliseconds",
+  "idle_timeout_ms": "Time limit when idle, in milliseconds",
+  "decode_timeout_ms": "Time limit for decoding, in milliseconds",
+  "finalization_ms": "Time to finish, in milliseconds",
+  "native_ui_deadline_ms": "Deadline, in milliseconds",
+  "command_timeout_ms": "Time limit per command, in milliseconds",
+  "native_command_timeout_ms": "Time limit per command, in milliseconds",
+  "max_file_bytes": "Largest file to read, in bytes",
+  "max_input_bytes": "Most input to read, in bytes",
+  "max_string_bytes": "Longest string to read, in bytes",
+  "case_sensitive": "Match upper and lower case exactly",
+  "query": "Search text",
+  "search_strings.pattern": "Text to search for",
+  "search_procedures.pattern": "Text to search for",
+  "search_strings.mode": "Match the text as",
+  "search_procedures.mode": "Match the text as",
+  "search_bytes.pattern": "Bytes to search for",
+  "search_bytes.mask": "Mask over those bytes",
+  "procedure": "Function",
+  "apk_path": "Path to the APK",
+  "capture_path": "Path to the capture",
+  "local_path": "Path on this PC",
+  "device_path": "Path on the device",
+  "snapshot_path": "Path for the snapshot",
+  "output_directory": "Folder to write into",
+  "working_directory": "Working folder",
+  "serial": "Device serial number",
+  "package": "Package name",
+  "pid": "Process ID",
+  "cdp_endpoint": "Browser's debugging address",
+  "target_id": "Page ID in the browser",
+  "allowed_origins": "Sites it may look at",
+  "inspector_endpoint": "Inspector address",
+  "selector": "CSS selector",
+  "unknown_id": "Open question ID",
+  "question": "The question",
+  "severity": "How serious it is",
+  "domain": "Area",
+  "supporting_evidence_ids": "Evidence for it (IDs)",
+  "contradicting_evidence_ids": "Evidence against it (IDs)",
+  "required_confidence": "How sure an answer must be",
+  "required_authority": "Source an answer needs",
+  "required_environment": "Environment an answer needs",
+  "recommended_probes": "Suggested next checks",
+  "relationships": "Links to other questions",
+  "resolution": "How it was settled",
+  "view": "Which view",
+  "overwrite": "Replace the file if it is there",
+  "left": "First input (left)",
+  "right": "Second input (right)",
+  "argv": "Arguments",
+  "args": "Arguments",
+  "provider": "Analysis provider"
+ },
+ "prompts": {
+  "investigate_feature": "Traces one feature through the target's files, names and functions, keeping what was seen apart from what is guessed or still unknown.",
+  "compare_application_versions": "Compares two released versions of an app, part by part, never counting what is missing as unchanged.",
+  "verify_reconstruction": "Checks a reconstruction's stated claims against the comparisons REA holds, one by one, without stretching a pass into more than it proves.",
+  "trace_crash": "Connects a crash's message, signal or address to the code that calls and refers to it, and to a recorded run when there is one.",
+  "audit_residual_unknowns": "Reviews the open questions against the evidence REA holds, without quietly closing any that are still unanswered.",
+  "prepare_bounded_process_capture": "Plans a recorded run of a program (the command, its inputs, what to watch, when to stop) to answer a question about its behaviour."
+ }
+}

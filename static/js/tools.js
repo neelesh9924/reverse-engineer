@@ -1,8 +1,12 @@
-/* The Tools page (RE.tools): every REA tool, grouped and searchable, each marked by how far it reaches (read-only, may
-   reach outside, changes state); the one chosen opens its form beside the list, built from its own input schema
-   (RE.forms.build), with its results under it; the runs on the subject sit under the list, a long one with its progress
-   and Cancel. Built once and kept, so filled-in forms and results survive leaving the page and coming back. Routes:
-   #~tools, and #~tools/<name> to open a tool.
+/* The Tools page (RE.tools): REA's tools that fit the subject they run on (its kind, and an app bundle's platform, as
+   REA's own metadata ties each tool to a kind of target: app/plain_words.json, app/catalog.py), those made for it first
+   (its own REA providers' tools: a website's browser tools, an APK's Android ones) and the rest that fit folded under
+   "Also works here", with a switch to Show
+   all; grouped and searchable, each said in a plain line (REA's own description under its Details) and marked by how far
+   it reaches (read-only, may reach outside, changes state); the one chosen opens its form beside the list, built from its
+   own input schema with plain field labels (RE.forms.build), with its results under it; the runs on the subject sit
+   under the list, a long one with its progress and Cancel. Built once and kept, so filled-in forms and results survive
+   leaving the page and coming back. Routes: #~tools, and #~tools/<name> to open a tool.
 
    RE.tools.render(container, slot)  build on first call (slot: the page head's place for the subject picker), then sync
                                      the subject picker and the route
@@ -16,7 +20,7 @@
   const KEEP_RESULTS = 5;          // per tool
   const RUNS_SHOWN = 6;            // the runs listed under the tools
   const RECENT_MAX = 12;
-  const STORE = { fav: "tools.favourites", recent: "tools.recent", view: "tools.view", filters: "tools.filters" };
+  const STORE = { fav: "tools.favourites", recent: "tools.recent", view: "tools.view", filters: "tools.filters", all: "tools.all" };
 
   // Examples for compact-profile object inputs whose schema names no properties. From REA's
   // docs (mcp-contracts.md): a retained Evidence reference and the summary view.
@@ -29,7 +33,7 @@
 
   const T = {
     container: null, slot: null, root: null, loading: null, ready: false, selected: null,
-    items: new Map(), groups: [], view: "all", viewBeforeSearch: null, searching: false, query: "",
+    items: new Map(), groups: [], view: "all", viewBeforeSearch: null, searching: false, query: "", showAll: false, alsoOpen: false,
     filters: { safe: false, closed: false }, slug: null, lastGlobal: undefined, subjectsSig: "", runs: [], history: [], historyKey: "",
     els: {},
   };
@@ -60,6 +64,60 @@
     clearTimeout(announceTimer);
     announceTimer = setTimeout(() => RE.announce && RE.announce(text, "polite"), 700);
   }
+
+  // ---------- the tools that fit the subject they run on ----------
+  // A tool fits when its fit keys (app/catalog.py: REA's own metadata) meet the subject's (its brief's `fit`); "any" fits
+  // every subject. A tool the studio's words do not know (fits null: a newer REA) fits no subject until they name it, so it
+  // shows under Show all and in a search's "more in all tools". With no subject, or Show all on, every tool shows.
+  function fitsSubject(tool, s) {
+    if (!s || !Array.isArray(s.fit)) return true;
+    const keys = Array.isArray(tool.fits) ? tool.fits : null;
+    return !!keys && (keys.includes("any") || keys.some((k) => s.fit.includes(k)));
+  }
+  const fitting = () => !T.showAll && !!subjectOf(T.slug);
+  const fitsNow = (it) => !fitting() || fitsSubject(it.tool, subjectOf(T.slug));
+  const fittedCount = () => { const s = subjectOf(T.slug); return [...T.items.values()].filter((it) => fitsSubject(it.tool, s)).length; };
+  // Made for the subject: a fitting tool whose REA contract kind is one of the providers that read this kind of target (its
+  // brief's made_for, from app/plain_words.json), not one that fits every subject. While the list is fitted, the "All
+  // that fit" view lists these first and folds the rest that fit under "Also works here".
+  function madeFor(tool, s) {
+    return !!s && Array.isArray(s.made_for) && s.made_for.includes(tool.contract_kind) && fitsSubject(tool, s)
+      && !(Array.isArray(tool.fits) && tool.fits.includes("any"));
+  }
+  function tiering() {
+    const s = fitting() && T.view === "all" && !T.query.trim() ? subjectOf(T.slug) : null;
+    if (!s) return false;
+    const fit = [...T.items.values()].filter((it) => fitsSubject(it.tool, s));
+    const made = fit.filter((it) => madeFor(it.tool, s)).length;
+    return made > 0 && made < fit.length;
+  }
+  // The groups in their order: while the list is fitted, the groups with the most tools made for the subject come first,
+  // then those with the most tools made for its kind of target (not counting the ones that fit every subject), so a
+  // website's browser tools and an APK's Android tools lead.
+  function groupOrder() {
+    const s = fitting() ? subjectOf(T.slug) : null;
+    if (!s) return T.groups;
+    const own = (g) => g.items.filter((it) => Array.isArray(it.tool.fits) && !it.tool.fits.includes("any") && fitsSubject(it.tool, s)).length;
+    const made = (g) => g.items.filter((it) => madeFor(it.tool, s)).length;
+    const counts = new Map(T.groups.map((g) => [g, [made(g), own(g)]]));
+    // a stable sort: ties keep the catalogue's order
+    return [...T.groups].sort((a, b) => counts.get(b)[0] - counts.get(a)[0] || counts.get(b)[1] - counts.get(a)[1]);
+  }
+  function placeGroups() {
+    const order = groupOrder();
+    const want = order.map((g) => g.el), wantAlso = order.map((g) => g.alsoEl);
+    const have = [...T.els.list.children].filter((el) => el.classList.contains("tl-group"));
+    const haveAlso = [...T.els.also.children];
+    if (want.every((el, i) => el === have[i]) && wantAlso.every((el, i) => el === haveAlso[i])) return;
+    const active = document.activeElement;
+    for (const el of want) T.els.list.insertBefore(el, T.els.alsoHead);
+    T.els.also.append(...wantAlso);
+    if (active && active !== document.activeElement && document.contains(active)) active.focus({ preventScroll: true });
+  }
+  const FIT_WHY = "REA’s own metadata says which kind of target each tool works on: its tool families, the table of targets in its README, "
+    + "and the inputs each tool reads. The list shows the tools that fit the subject they run on (for an app bundle, its platform too): "
+    + "first those made for it, the tools of the REA providers that read this kind of target (a website’s browser tools, an APK’s Android ones), "
+    + "then, folded under Also works here, the others that work there too. Show all lists every tool in REA’s catalogue.";
 
   // ---------- how far a tool reaches, as REA marks it ----------
   const REACH = {
@@ -160,6 +218,13 @@
       icon("search", 16), search, count, h("kbd", { class: "tl-kbd", "aria-hidden": "true" }, "/"));
     const help = h("p", { id: "tlSearchHelp", class: "sr-only" },
       "Filters by name, title and description as you type. Press Enter to open the best match, or Down arrow to move into the list; press slash from anywhere on this page to come back here.");
+    // which tools are listed: those that fit the subject, or all of them
+    const fitText = h("span", { class: "tl-fit-text", id: "tlFitText" });
+    const allBtn = h("button", { class: "btn sm tl-all", type: "button", id: "tlAll", "aria-pressed": "false", "aria-describedby": "tlFitText" },
+      h("span", { class: "tl-all-box", "aria-hidden": "true" }), h("span", null, `Show all ${total} tools`));
+    allBtn.addEventListener("click", () => setShowAll(!T.showAll));
+    const fitBar = h("div", { class: "tl-fit" }, h("span", { class: "tl-fit-said" }, fitText, RE.meaning(FIT_WHY, "Which tools fit")), allBtn);
+    const moreFit = h("div", { class: "tl-more-fit", hidden: true });
     const legend = h("div", { class: "reach-legend", "aria-label": "What the marks mean" },
       h("span", { class: "reach read" }, icon("lock", 11), "read-only"),
       h("span", { class: "reach world" }, icon("globe", 11), "may reach outside: a device, a browser"),
@@ -167,26 +232,43 @@
     const viewTitle = h("h2", { class: "tl-view-title sr-only", id: "tlViewTitle" });
     const empty = h("div", { class: "tl-empty", hidden: true });
     const recentBox = h("div", { class: "tl-items tl-recent-box" });
-    const list = h("div", { class: "tl-list", id: "tlList", "aria-labelledby": "tlViewTitle" }, recentBox);
+    // The fitted list in two tiers: the tools made for the subject, open, then the rest that fit, folded.
+    const madeTitle = h("h3", { class: "tl-tier made", id: "tlMadeTitle", hidden: true },
+      h("span", { class: "tl-tier-name" }), h("span", { class: "tl-tier-n" }));
+    const alsoBtn = h("button", { class: "tl-tier-btn", type: "button", id: "tlAlsoBtn", "aria-expanded": "false", "aria-controls": "tlAlso",
+      title: "The other tools that fit this subject: they work here too, but are not REA’s own tools for this kind of target" },
+    icon("caret", 13), h("span", { class: "tl-tier-name" }));
+    alsoBtn.addEventListener("click", () => {
+      T.alsoOpen = !T.alsoOpen;
+      apply();
+      announceSoon(T.alsoOpen ? "The other tools that fit are shown." : "The other tools that fit are folded.");
+    });
+    const alsoHead = h("h3", { class: "tl-tier also", hidden: true }, alsoBtn);
+    const also = h("div", { class: "tl-also", id: "tlAlso", hidden: true });
+    const list = h("div", { class: "tl-list", id: "tlList", "aria-labelledby": "tlViewTitle" }, recentBox, madeTitle);
     T.items.clear();
     T.groups = cat.categories.map((c) => {
       const items = (c.tools || []).map((tool) => makeItem(tool, c.name));
       const box = h("div", { class: "tl-items" }, items.map((it) => it.el));
       // A plain div with a heading: twelve named sections would be twelve landmarks.
       const el = h("div", { class: "tl-group" }, h("h3", { class: "tl-group-title" }, c.name), box);
-      return { name: c.name, items, box, el };
+      // its tools that fit but are not made for the subject, in the folded tier
+      const alsoBox = h("div", { class: "tl-items" });
+      const alsoEl = h("div", { class: "tl-group", hidden: true }, h("h3", { class: "tl-group-title" }, c.name), alsoBox);
+      return { name: c.name, items, box, el, alsoBox, alsoEl };
     });
-    for (const g of T.groups) list.append(g.el);
+    for (const g of T.groups) { list.append(g.el); also.append(g.alsoEl); }
+    list.append(alsoHead, also);
     list.addEventListener("keydown", onListKey);
     const runsList = h("div", { class: "tl-runs-list" });
     const runsTitle = h("span", { class: "runs-h-name" });
     const runs = h("section", { class: "runs", id: "tlRuns", "aria-labelledby": "tlRunsTitle", hidden: true },
       h("h3", { class: "runs-h", id: "tlRunsTitle" }, icon("play", 12), runsTitle), runsList);
-    const main = h("section", { class: "tl-main tl-card", "aria-label": "Tools found" }, searchBox, help, legend, viewTitle, empty, list, runs);
+    const main = h("section", { class: "tl-main tl-card", "aria-label": "Tools found" }, searchBox, help, fitBar, legend, viewTitle, empty, list, moreFit, runs);
 
     // the chosen tool's form, beside the list
     const formIdle = h("div", { class: "tl-form-idle" }, RE.tile("tools", "lg"),
-      h("p", null, h("b", null, "Pick a tool"), h("br"), "Its form opens here, built from REA’s own schema for it. A result goes to the subject’s findings, as Claude’s do."));
+      h("p", null, h("b", null, "Pick a tool"), h("br"), "Its form opens here in plain words, built from REA’s own schema for it. A result goes to the subject’s findings, as Claude’s do."));
     const formCol = h("section", { class: "tl-form-card tl-card", id: "tlForm", "aria-label": "The tool’s form" }, formIdle);
 
     T.root = h("div", { class: "tl tools-wrap" }, side, main, formCol);
@@ -198,11 +280,40 @@
         container.style.scrollPaddingBottom = runs.hidden || !runs.offsetHeight ? "" : `${runs.offsetHeight + 24}px`;
       }).observe(runs);
     }
-    Object.assign(T.els, { picker, subjectChip, addSubject, search, catList, viewTitle, count, empty, recentBox, list, formCol, formIdle, runs, runsList, runsTitle });
+    T.showAll = !!store(STORE.all, false);
+    Object.assign(T.els, { picker, subjectChip, addSubject, search, catList, viewTitle, count, empty, recentBox, list, formCol, formIdle, runs, runsList, runsTitle,
+      fitText, allBtn, fitBar, moreFit, madeTitle, alsoHead, alsoBtn, also });
     const views = ["all", "fav", "recent", ...T.groups.map((g) => g.name)];
     if (!views.includes(T.view)) T.view = "all";
+    syncFit();
     drawCats();
     apply();
+  }
+
+  // The fit bar's words and the switch, as the subject and Show all stand.
+  function syncFit() {
+    if (!T.els.allBtn) return;
+    placeGroups();
+    const s = subjectOf(T.slug);
+    const total = T.items.size;
+    const fitted = s ? fittedCount() : total;
+    T.els.allBtn.hidden = !s;
+    T.els.allBtn.setAttribute("aria-pressed", String(!!T.showAll && !!s));
+    const text = !s ? `No subject yet, so every tool shows: ${total}.`
+      : T.showAll ? `All ${total} of REA’s tools, whatever they work on.`
+        : `The ${fitted} tools that fit ${s.fit_name || "this subject"}, ${s.name}.`;
+    if (T.els.fitText.textContent !== text) T.els.fitText.textContent = text;
+    const ph = fitting() ? `Search the ${fitted} tools that fit` : `Search ${total} tools`;
+    if (T.els.search.placeholder !== ph) T.els.search.placeholder = ph;
+  }
+  function setShowAll(on) {
+    T.showAll = !!on;
+    save(STORE.all, T.showAll);
+    syncFit();
+    drawCats();
+    apply(true);
+    const s = subjectOf(T.slug);
+    if (RE.announce && s) RE.announce(T.showAll ? "Showing every tool." : `Showing the tools that fit ${s.fit_name || "this subject"}.`, "polite");
   }
 
   function filterToggle(key, label, why) {
@@ -217,15 +328,18 @@
   function makeItem(tool, category) {
     const base = `tool-${safeId(tool.name)}`;
     const it = { tool, category, base, form: null, defaults: {}, running: null, results: null, built: false,
-      hay: `${tool.name} ${tool.name.replace(/_/g, " ")} ${tool.title} ${tool.description} ${category}`.toLowerCase() };
+      hay: `${tool.name} ${tool.name.replace(/_/g, " ")} ${tool.title} ${tool.plain || ""} ${tool.description} ${category}`.toLowerCase() };
+    const said = tool.plain || tool.description || "No description.";
+    const reaWords = !tool.plain && !!tool.description
+      ? h("span", { class: "tag rea-words", title: "The studio has no plain line for this tool yet (a newer REA): this is REA’s own description" }, "REA’s words") : null;
     const marks = reachMarks(tool);
     const descId = `${base}-desc`, marksId = `${base}-marks`;
     it.runTag = h("span", { class: "tl-run-tag", hidden: true }, h("i", { class: "tl-pulse", "aria-hidden": "true" }), "running");
     it.toggle = h("button", { class: "tl-toggle", type: "button", id: `${base}-btn`, "aria-expanded": "false",
       "aria-controls": `${base}-body`, "aria-describedby": [descId, marks.length ? marksId : null].filter(Boolean).join(" "),
-      "data-name": tool.name },
-      h("span", { class: "tl-titles" }, h("b", { class: "tl-title" }, tool.title), h("span", { class: "tl-name mono" }, tool.name)),
-      h("span", { class: "tl-desc", id: descId }, tool.description || "No description."));
+      "data-name": tool.name, title: `REA’s name: ${tool.name}` },
+      h("span", { class: "tl-titles" }, h("b", { class: "tl-title" }, tool.title), reaWords),
+      h("span", { class: "tl-desc", id: descId }, said));
     it.toggle.addEventListener("click", () => select(it.toggle.getAttribute("aria-expanded") === "true" ? null : it, { focus: "form" }));
     it.star = h("button", { class: "tl-star", type: "button", "aria-pressed": "false", "aria-label": `Favourite: ${tool.title}` }, icon("star", 15));
     it.star.addEventListener("click", () => toggleFavourite(it));
@@ -300,7 +414,7 @@
     if (isOpenWorld(tool)) notes.push(h("p", { class: "tl-note" }, icon("globe", 15),
       h("span", null, "This tool may reach outside the opened file, for example a device, a process or a website.")));
     it.prefillNote = h("div", { class: "tl-prefill", hidden: true });
-    it.form = RE.forms.build(tool.inputSchema || {}, { idPrefix: it.base, templates: TEMPLATES[tool.name] });
+    it.form = RE.forms.build(tool.inputSchema || {}, { idPrefix: it.base, templates: TEMPLATES[tool.name], words: tool.fields || null });
     it.runBtn = h("button", { class: "btn primary", type: "button", "aria-label": `Run ${tool.title}`,
       "aria-describedby": `${it.base}-where` }, icon("play", 14), h("span", null, "Run"));
     it.runBtn.addEventListener("click", () => run(it));
@@ -320,6 +434,7 @@
       "aria-haspopup": "dialog" }, h("span", null, "Paste arguments…"));
     paste.addEventListener("click", () => pasteArguments(it));
     it.where = h("p", { class: "tl-where run-on", id: `${it.base}-where` });
+    it.unfitNote = h("p", { class: "tl-note unfit", hidden: true });
     it.progress = h("div", { class: "tl-progress", hidden: true },
       h("progress", { "aria-label": `${tool.title} progress` }), h("span", { class: "tl-progress-text" }));
     it.results = h("div", { class: "tl-results", "aria-label": `${tool.title} results` });
@@ -335,9 +450,15 @@
     });
     const close = h("button", { class: "btn sm square ghost", type: "button", "aria-label": `Close ${tool.title}`, title: "Close this tool" }, icon("x", 15));
     close.addEventListener("click", () => select(null, { focus: "form" }));
+    // REA's own words for it, under Details: its name, its description, and the group and kind its contract gives it
+    const said = h("p", { class: "tl-said" }, tool.plain || tool.description || "No description.");
+    const own = RE.rawDetails([["REA’s name", tool.name],
+      ["What REA says it does", tool.description ? h("span", { class: "raw-text" }, tool.description) : ""],
+      ["Its group in REA", tool.group], ["Its kind in REA", tool.contract_kind]], { summary: "Details: REA’s own words for this tool", className: "tl-raw" });
     RE.put(it.body,
-      h("div", { class: "tl-form-head" }, h("div", { class: "grow" }, h("h3", { class: "tl-form-title", tabindex: "-1" }, tool.title),
-        h("p", { class: "lede" }, h("span", { class: "mono" }, tool.name), " · the form is REA’s own schema")), close),
+      h("div", { class: "tl-form-head" }, h("div", { class: "grow" }, h("h3", { class: "tl-form-title", tabindex: "-1", title: `REA’s name: ${tool.name}` }, tool.title),
+        said, !tool.plain && tool.description ? h("p", { class: "lede" }, "REA’s own words: the studio has no plain line for this tool yet.") : null), close),
+      own, it.unfitNote,
       reachMarks(tool).length ? h("div", { class: "tl-form-marks" }, reachMarks(tool)) : null,
       notes, it.prefillNote, form, it.where,
       h("div", { class: "tl-foot" }, it.runBtn, it.cancelBtn, reset, h("span", { class: "grow" }), fav),
@@ -414,7 +535,7 @@
     it.defaultsSlug = slug;
     const lines = Array.isArray(reply && reply.notes) ? reply.notes.filter(Boolean) : [];
     const keys = Object.keys(next);
-    if (!lines.length && keys.length) lines.push(`Filled in from the subject: ${keys.join(", ")}. You can change them.`);
+    if (!lines.length && keys.length) lines.push(`Filled in from the subject: ${keys.map((k) => (it.form.labels && it.form.labels[k]) || k).join(", ")}. You can change them.`);
     it.prefillNote.hidden = !lines.length;
     RE.put(it.prefillNote, lines.map((l) => h("p", null, l)));
   }
@@ -668,7 +789,8 @@
         : RE.CONF[conf] ? RE.ladder(conf) : r.status === "bad" ? h("span", { class: "tl-run-x", "aria-hidden": "true" }, icon("x", 12)) : h("span", { class: "trail-none", "aria-hidden": "true" });
       const iso = new Date(r.started).toISOString();
       const words = going ? `running · ${seconds(Date.now() - r.started)}`
-        : [RE.fmt.time(iso), r.said === "done" ? conf || "done" : r.said, r.entry && r.entry.id ? "in Findings" : ""].filter(Boolean).join(" · ");
+        : [RE.fmt.time(iso), r.said === "done" ? (RE.CONF[conf] ? RE.CONF[conf].word.toLowerCase() : conf || "done") : r.said,
+          r.entry && r.entry.id ? "in What’s established" : ""].filter(Boolean).join(" · ");
       let act = null;
       if (going) {
         act = h("button", { class: "btn sm", type: "button", "data-act": "cancel", "aria-label": `Cancel the ${title} run` }, r.cancelled ? "Cancelling…" : "Cancel");
@@ -686,7 +808,8 @@
           if (r.block.el.isConnected) { r.block.el.scrollIntoView({ block: "nearest" }); const b = r.block.el.querySelector("button"); if (b) b.focus({ preventScroll: true }); }
         });
       }
-      const row = h("div", { class: "run", "data-run": r.id }, mark, h("span", { class: "run-text" }, h("b", null, title), h("small", null, words)),
+      const row = h("div", { class: "run", "data-run": r.id }, mark,
+        h("span", { class: "run-text" }, h("b", null, title), h("small", { title: !going && RE.CONF[conf] ? RE.confTitle(conf) : null }, words)),
         going ? h("span", { class: "pbar unknown", role: "presentation" }, h("i")) : h("span"), act);
       if (!going && r.toFindings) runOptions.set(row, () => [{ label: "Show in findings", run: r.toFindings }, ...(r.remove ? ["-", { label: "Remove this result", danger: true, run: r.remove }] : [])]);
       return row;
@@ -761,6 +884,9 @@
       for (const it of T.items.values()) if (it.built) { syncWhere(it); fillDefaults(it, false); }
       drawRuns();
     }
+    const fitSig = (() => { const s = subjectOf(T.slug); return s ? `${s.slug}|${(s.fit || []).join(",")}|${(s.made_for || []).join(",")}|${s.name}` : ""; })();
+    // another subject: its fitted list, the rest folded again
+    if (T.fitSig !== fitSig) { T.fitSig = fitSig; T.alsoOpen = false; syncFit(); drawCats(); apply(); }
     syncSubjectState();
     loadHistory();
   }
@@ -805,6 +931,11 @@
     const text = subjectState(s);
     if (it.where.textContent !== text) RE.put(it.where, icon("folder", 14), h("span", null, text));
     it.where.classList.toggle("bad", !s && !!flagIt);
+    // a tool the list leaves out for this subject says so, under its plain line (it can still run)
+    const unfit = !!s && !fitsSubject(it.tool, s);
+    const said = unfit ? `It doesn’t fit ${s.fit_name || "this subject"}: REA’s metadata ties it to other kinds of target, so the list leaves it out unless you Show all. You can still run it.` : "";
+    if (it.unfitNote.textContent !== said) RE.put(it.unfitNote, unfit ? [icon("info", 15), h("span", null, said)] : []);
+    it.unfitNote.hidden = !unfit;
   }
 
   // ---------- favourites and recent ----------
@@ -885,12 +1016,17 @@
 
   function drawCats() {
     const words = terms();
-    const counted = (pred) => [...T.items.values()].filter((it) => pred(it) && passesFilters(it) && matchesQuery(it, words)).length;
+    const counted = (pred) => [...T.items.values()].filter((it) => pred(it) && passesFilters(it) && matchesQuery(it, words) && fitsNow(it)).length;
+    const fitted = fitting();
+    const groupRows = groupOrder().map((g) => [g.name, g.name, counted((it) => it.category === g.name)])
+      .filter(([name, , n]) => !fitted || n > 0 || [...T.items.values()].some((it) => it.category === name && fitsNow(it)));
+    // a group left out while the list is fitted: its view goes back to All tools
+    if (fitted && T.groups.some((g) => g.name === T.view) && !groupRows.some(([v]) => v === T.view)) T.view = "all";
     const rows = [
       ["fav", "Favourites", counted((it) => inView(it, "fav"))],
       ["recent", "Recent", counted((it) => inView(it, "recent"))],
-      ["all", "All tools", counted(() => true)],
-      ...T.groups.map((g) => [g.name, g.name, counted((it) => it.category === g.name)]),
+      ["all", fitted ? "All that fit" : "All tools", counted(() => true)],
+      ...groupRows,
     ];
     const keepFocus = document.activeElement && T.els.catList.contains(document.activeElement) ? document.activeElement.dataset.view : null;
     RE.put(T.els.catList, rows.map(([view, label, n], i) => {
@@ -901,7 +1037,7 @@
       return h("li", { class: i === 2 ? "tl-cat-sep" : null }, b);
     }));
     if (keepFocus) {
-      const again = T.els.catList.querySelector(`[data-view="${CSS.escape(keepFocus)}"]`);
+      const again = T.els.catList.querySelector(`[data-view="${CSS.escape(keepFocus)}"]`) || T.els.catList.querySelector('[data-view="all"]');
       if (again) again.focus();
     }
   }
@@ -910,7 +1046,7 @@
   function searchOrder(words) {
     const query = T.query.trim().toLowerCase();
     return [...T.items.values()]
-      .map((it, i) => ({ it, i, s: inView(it, T.view) && passesFilters(it)
+      .map((it, i) => ({ it, i, s: inView(it, T.view) && passesFilters(it) && fitsNow(it)
         ? RE.matchScore({ label: it.tool.title, name: it.tool.name, hay: it.hay }, words, query) : -1 }))
       .filter((x) => x.s >= 0)
       .sort((a, b) => a.s - b.s || a.i - b.i)
@@ -933,28 +1069,77 @@
       const have = [...box.children];
       if (want.length !== have.length || want.some((el, i) => el !== have[i])) box.append(...want);
     }
-    if (box.children.length) {
-      const keep = new Set((flat || []).map((it) => it.tool.name));
-      for (const g of T.groups) {
-        const away = g.items.filter((it) => !keep.has(it.tool.name) && it.el.parentNode !== g.box);
-        if (away.length) g.box.append(...g.items.filter((it) => !keep.has(it.tool.name)).map((it) => it.el));
-      }
+    // the rest in their groups: in the "All that fit" view, those made for the subject in the open tier, the others in
+    // the folded one; elsewhere all in the open one
+    const tiers = !flat && tiering();
+    const s = subjectOf(T.slug);
+    const keep = new Set((flat || []).map((it) => it.tool.name));
+    const place = (container, items) => {
+      const want = items.map((it) => it.el);
+      const have = [...container.children];
+      if (want.length !== have.length || want.some((el, i) => el !== have[i])) container.append(...want);
+    };
+    for (const g of T.groups) {
+      const rest = g.items.filter((it) => !keep.has(it.tool.name));
+      place(g.box, tiers ? rest.filter((it) => madeFor(it.tool, s)) : rest);
+      place(g.alsoBox, tiers ? rest.filter((it) => !madeFor(it.tool, s)) : []);
     }
     if (active && active !== document.activeElement && document.contains(active)) active.focus({ preventScroll: true });
+    let unfit = 0;   // tools the search and view would list that do not fit the subject
     for (const it of T.items.values()) {
-      const on = inView(it, view) && passesFilters(it) && matchesQuery(it, words);
+      const wanted = inView(it, view) && passesFilters(it) && matchesQuery(it, words);
+      const on = wanted && fitsNow(it);
+      if (wanted && !on) unfit += 1;
       it.el.hidden = !on;
       if (on) shown += 1;
     }
+    // a search (or Favourites, Recent) that matches tools the fit leaves out offers them, in all tools
+    const offer = fitting() && unfit > 0 && (!!T.query.trim() || view === "fav" || view === "recent");
+    T.els.moreFit.hidden = !offer;
+    if (offer) {
+      const n = `${unfit} more ${T.query.trim() ? "match" : "here"} in all tools`;
+      if (T.els.moreFit.dataset.n !== n) {
+        T.els.moreFit.dataset.n = n;
+        const had = T.els.moreFit.contains(document.activeElement);
+        RE.put(T.els.moreFit, h("button", { class: "btn sm ghost", type: "button", "data-act": "more-fit",
+          title: "Turn on Show all: the tools that do not fit this subject are listed too", onclick: () => setShowAll(true) }, icon("down", 13), n));
+        if (had) T.els.moreFit.querySelector("button").focus({ preventScroll: true });
+      }
+    } else T.els.moreFit.dataset.n = "";
     box.hidden = !flat;
-    for (const g of T.groups) g.el.hidden = !!flat || !g.items.some((it) => !it.el.hidden);
+    const shownIn = (container) => [...container.children].filter((el) => !el.hidden).length;
+    let madeShown = 0, alsoShown = 0;
+    for (const g of T.groups) {
+      const open = shownIn(g.box), folded = tiers ? shownIn(g.alsoBox) : 0;
+      g.el.hidden = !!flat || !open;
+      g.alsoEl.hidden = !folded;
+      madeShown += open;
+      alsoShown += folded;
+    }
+    // the tiers' heads: "Made for this website" over the open tier, and the button that folds and unfolds the rest
+    T.els.madeTitle.hidden = !tiers || !madeShown || !alsoShown;
+    T.els.alsoHead.hidden = !tiers || !alsoShown;
+    T.els.also.hidden = !tiers || !alsoShown || !T.alsoOpen;
+    T.els.alsoBtn.setAttribute("aria-expanded", String(!!T.alsoOpen));
+    if (tiers) {
+      const name = `Made for ${(s && s.fit_name) || "this subject"}`;
+      const [madeName, madeN] = T.els.madeTitle.children;
+      if (madeName.textContent !== name) madeName.textContent = name;
+      if (madeN.dataset.n !== String(madeShown)) {
+        madeN.dataset.n = String(madeShown);
+        RE.put(madeN, h("span", { class: "sr-only" }, ", "), String(madeShown), h("span", { class: "sr-only" }, madeShown === 1 ? " tool" : " tools"));
+      }
+      const alsoName = `Also works here (${alsoShown})`;
+      const alsoLabel = T.els.alsoBtn.querySelector(".tl-tier-name");
+      if (alsoLabel.textContent !== alsoName) alsoLabel.textContent = alsoName;
+    }
     // A heading per group only where groups are mixed
     const single = view !== "all" && view !== "fav";
     for (const g of T.groups) g.el.classList.toggle("solo", single);
 
-    const label = view === "all" ? "All tools" : view === "fav" ? "Favourites" : view === "recent" ? "Recent" : view;
+    const label = view === "all" ? (fitting() ? "All that fit" : "All tools") : view === "fav" ? "Favourites" : view === "recent" ? "Recent" : view;
     T.els.viewTitle.textContent = T.query.trim() ? `${label}: “${T.query.trim()}”` : label;
-    const total = T.items.size;
+    const total = fitting() ? fittedCount() : T.items.size;
     T.els.count.textContent = shown === total ? `${shown} tool${shown === 1 ? "" : "s"}` : `${shown} of ${total}`;
 
     const emptyEl = T.els.empty;
@@ -966,6 +1151,7 @@
       else parts.push(h("p", null, "No tools match."));
       if (T.query.trim()) parts.push(h("button", { class: "btn sm", type: "button", onclick: () => { T.els.search.value = ""; setQuery(""); T.els.search.focus(); } }, "Clear the search"));
       if (T.filters.safe || T.filters.closed) parts.push(h("button", { class: "btn sm ghost", type: "button", onclick: clearFilters }, "Show hidden tools"));
+      if (fitting() && unfit > 0) parts.push(h("button", { class: "btn sm ghost", type: "button", onclick: () => setShowAll(true) }, `Show the ${unfit} in all tools`));
       if (view !== "all") parts.push(h("button", { class: "btn sm ghost", type: "button", onclick: () => setView("all") }, "Show all tools"));
       RE.put(emptyEl, RE.tile("tools", "lg"), h("div", { class: "tl-empty-words" }, parts));
     }
@@ -1030,15 +1216,23 @@
     if (it.el.hidden) {
       if (T.query) { T.els.search.value = ""; T.query = ""; T.searching = false; }
       if (!passesFilters(it)) clearFilters();
+
       T.view = inView(it, T.view) ? T.view : it.category;
       drawCats();
       apply();
     }
+    // a tool in the folded tier: unfold it, so its row shows
+    if (tiering() && !madeFor(it.tool, subjectOf(T.slug)) && !T.alsoOpen) { T.alsoOpen = true; apply(); }
     select(it, { route: false });
-    // after the shell's own route focus
+    // after the shell's own route focus: its row, or, for a tool the list leaves out (it does not fit the subject), its form
     setTimeout(() => {
-      it.el.scrollIntoView({ block: "nearest" });
-      it.toggle.focus({ preventScroll: true });
+      if (!it.el.hidden) {
+        it.el.scrollIntoView({ block: "nearest" });
+        it.toggle.focus({ preventScroll: true });
+      } else {
+        const title = it.body.querySelector(".tl-form-title");
+        if (title) title.focus({ preventScroll: true });
+      }
     }, 0);
   }
 

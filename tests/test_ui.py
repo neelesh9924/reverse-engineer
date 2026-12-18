@@ -136,12 +136,14 @@ LOOK_SIZES = ((1920, 1040), (1600, 900), (1536, 830), (1441, 900), (1440, 900), 
 
 # ---- the case ----
 # Every confidence ladder the page shows: three bars rising, as many lit as REA could go (observed three, derived two,
-# inferred one) in its own colour and the rest unlit; and its word nearby, in the chip, row or step it sits in (as words,
-# or as that row's tooltip and name where the row is narrow). Returns the ladders it looked at, by word, and what it found.
+# inferred one) in its own colour and the rest unlit; and its plain word nearby (seen directly, worked out, likely), in
+# the chip, row or step it sits in (as words, or as that row's tooltip and name where the row is narrow), with REA's own
+# word on hover there. Returns the ladders it looked at, by REA's word, and what it found.
 LADDERS = r"""() => {
   const seen = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getClientRects().length > 0
   const colour = (v) => { const t = document.createElement('i'); t.style.color = `var(${v})`; document.body.append(t); const c = getComputedStyle(t).color; t.remove(); return c }
-  const LEVELS = { obs: ['observed', 3, colour('--obs')], der: ['derived', 2, colour('--der')], inf: ['inferred', 1, colour('--inf')] }
+  const LEVELS = { obs: ['observed', 3, colour('--obs'), 'seen directly'], der: ['derived', 2, colour('--der'), 'worked out'],
+    inf: ['inferred', 1, colour('--inf'), 'likely'] }
   const off = colour('--line-2')
   const name = (el) => `${el.tagName.toLowerCase()}${el.classList.length ? `.${[...el.classList].slice(0, 2).join('.')}` : ''}`
   const found = [], looked = {}
@@ -151,7 +153,7 @@ LADDERS = r"""() => {
     const holder = l.closest('.conf, .fchip, .run, .frow-btn, .trail-list li, .tl-run, button, [title]')
     const where = holder ? name(holder) : name(l.parentElement)
     if (!key) { found.push(`a ladder with no level in ${where}`); continue }
-    const [word, lit, on] = LEVELS[key]
+    const [word, lit, on, plain] = LEVELS[key]
     looked[word] = (looked[word] || 0) + 1
     const bars = [...l.children].filter((b) => b.tagName === 'B')
     if (bars.length !== 3) { found.push(`${word} ladder in ${where} has ${bars.length} bars`); continue }
@@ -162,7 +164,9 @@ LADDERS = r"""() => {
     if (fills.join() !== want.join()) found.push(`${word} ladder in ${where}: bars ${fills.join(' / ')}, not ${want.join(' / ')}`)
     if (!holder) { found.push(`${word} ladder alone in ${where}`); continue }
     const said = [holder.innerText, holder.getAttribute('title'), holder.getAttribute('aria-label')].join(' ').toLowerCase()
-    if (!said.includes(word)) found.push(`${word} ladder in ${where} without its word (“${said.trim().slice(0, 60)}”)`)
+    if (!said.includes(plain)) found.push(`${word} ladder in ${where} without its plain word ${plain} (“${said.trim().slice(0, 60)}”)`)
+    const hover = [holder, ...holder.querySelectorAll('[title]')].map((el) => el.getAttribute('title') || '').join(' ').toLowerCase()
+    if (!hover.includes(`rea: ${word}`)) found.push(`${word} ladder in ${where} without REA's word on hover (“${hover.trim().slice(0, 60)}”)`)
   }
   return { looked, found }
 }"""
@@ -636,8 +640,25 @@ class PageSmokeTest(unittest.TestCase):
         return self.page.evaluate("(() => { const a = document.activeElement; return a ? "
                                   "(a.getAttribute('aria-label') || a.id || a.tagName) : ''; })()")
 
-    def test_16_tools_search_opens_the_best_match(self):
+    def show_all(self, on=True):
+        """The Tools page listing every tool (on) or only those that fit the subject (off), by its own switch."""
         self.go("~tools")
+        self.until("!document.getElementById('toolsPage').hidden && document.getElementById('tlAll')", "the Tools page did not open")
+        if self.page.evaluate("!document.getElementById('tlAll').hidden && "
+                              f"document.getElementById('tlAll').getAttribute('aria-pressed') !== {json.dumps(str(on).lower())}"):
+            self.page.evaluate("document.getElementById('tlAll').click()")
+        self.until(f"document.getElementById('tlAll').hidden || document.getElementById('tlAll').getAttribute('aria-pressed') === {json.dumps(str(on).lower())}",
+                   "the Show all switch did not turn")
+
+    def tools_on(self, slug):
+        """The Tools page with this subject chosen in Runs on."""
+        self.go("~tools")
+        self.until("!document.getElementById('toolsPage').hidden && document.getElementById('tlSubject')", "the Tools page did not open")
+        self.page.evaluate(f"{{ const p = document.getElementById('tlSubject'); p.value = {json.dumps(slug)}; p.dispatchEvent(new Event('change')); }}")
+        self.until(f"document.getElementById('tlSubject').value === {json.dumps(slug)}", "the subject was not chosen")
+
+    def test_16_tools_search_opens_the_best_match(self):
+        self.show_all(True)   # Decompile All fits a program, not the demo's APK: the whole list is searched here
         self.until("!document.getElementById('toolsPage').hidden && document.getElementById('tlSearch')",
                    "the Tools page did not open")
         self.page.evaluate("{ const s = document.getElementById('tlSearch'); s.focus(); s.value = 'decompile all';"
@@ -673,7 +694,7 @@ class PageSmokeTest(unittest.TestCase):
         self.until(f"document.activeElement === {run}", "focus did not come back to Run after the cancel")
 
     def test_18_unstarring_in_favourites_keeps_focus(self):
-        self.go("~tools")
+        self.show_all(True)   # Binary Overview and List Strings fit a program, not the demo's APK
         self.until("!document.getElementById('toolsPage').hidden", "the Tools page did not open")
         self.clear_search()
         for title in ("Binary Overview", "List Strings"):
@@ -1160,10 +1181,11 @@ class PageSmokeTest(unittest.TestCase):
         items = self.options_of(card)
         labels = [label for label, *_ in items]
         self.assertEqual(labels[0], "Open")
-        for label in ("Run again", f"Open {tool_name} in Tools", "Copy JSON"):
+        tool_title = self.page.evaluate(f"RE.words.toolTitle({json.dumps(tool_name)})")   # its plain title, as the page names it
+        for label in ("Run again", f"Open {tool_title} in Tools", "Copy JSON"):
             self.assertIn(label, labels)
-        self.assertLess(labels.index("Run again"), labels.index(f"Open {tool_name} in Tools"))
-        self.assertLess(labels.index(f"Open {tool_name} in Tools"), labels.index("Copy JSON"))
+        self.assertLess(labels.index("Run again"), labels.index(f"Open {tool_title} in Tools"))
+        self.assertLess(labels.index(f"Open {tool_title} in Tools"), labels.index("Copy JSON"))
         self.assertEqual(items[-1], ["Delete finding", True, False])
         self.assertEqual([label for label, danger, _ in items if danger], ["Delete finding"])
         self.choose("Open")
@@ -1196,7 +1218,7 @@ class PageSmokeTest(unittest.TestCase):
         self.escape()
 
         # a tool: Open and its star; once open, Run and the buttons under its form; a run: Show in findings, Remove last
-        self.go("~tools")
+        self.show_all(True)   # Binary Overview fits a program, not the demo's APK: listed under Show all
         self.until("!document.getElementById('toolsPage').hidden && document.getElementById('tool-binary_overview')", "the Tools page")
         self.clear_search()
         self.page.evaluate("document.querySelector('#toolsPage .tl-cat[data-view=\"all\"]').click();"
@@ -1328,17 +1350,20 @@ class PageSmokeTest(unittest.TestCase):
             self.assertEqual(keys, kept, "What's established is not the findings kept, newest first")
             rows = self.page.evaluate("""[...document.querySelectorAll('#pn-unknowns .uq-item')].map((li) => ({
               key: li.dataset.key, question: li.querySelector('.uq-q').textContent.trim(),
-              status: (li.querySelector('.st') || {}).textContent, severity: (li.querySelector('.sev') || {}).textContent,
+              status: (li.querySelector('.st') || {}).dataset.status, severity: (li.querySelector('.sev') || {}).dataset.severity,
+              words: [(li.querySelector('.st') || {}).textContent, (li.querySelector('.sev') || {}).textContent],
               evidence: [...li.querySelectorAll('.ev')].map((b) => (b.title || '') + ' ' + b.textContent) }))""")
             self.assertEqual([r["question"] for r in rows], [u["question"] for u in unknowns])
             self.assertEqual([r["status"] for r in rows], [u["status"] for u in unknowns])
             self.assertEqual([r["severity"] for r in rows], [u["severity"] for u in unknowns])
+            plain = self.page.evaluate("[RE.words.STATUS, RE.words.SEVERITY]")
+            self.assertEqual([r["words"] for r in rows], [[plain[0][u["status"]], plain[1][u["severity"]]] for u in unknowns], "the questions' plain words")
             for r, u in zip(rows, unknowns):
                 for ev in u["supporting_evidence_ids"] + u["contradicting_evidence_ids"]:
                     self.assertTrue(any(ev in e for e in r["evidence"]), f"{u['question']}: {ev} is not among its evidence ({r['evidence']})")
             counts = Counter(u["status"] for u in unknowns)
             tiles = self.page.evaluate("[...document.querySelectorAll('#pn-unknowns .glance .g')].map((g) => "
-                                       "[g.querySelector('small').textContent, Number(g.querySelector('b').textContent)])")
+                                       "[g.dataset.status, Number(g.querySelector('b').textContent)])")
             self.assertEqual(dict(tiles), dict(counts), "the counts by status are not REA's")
             # a count is a filter: only its questions, then all again
             self.page.evaluate("document.querySelector('#pn-unknowns .glance .g-open').click()")
@@ -1406,8 +1431,8 @@ class PageSmokeTest(unittest.TestCase):
         seen = self.page.evaluate(f"({LADDERS})()")
         found += seen["found"]
         looked.update(seen["looked"])
-        self.assertTrue(self.page.evaluate("/derived/.test((document.querySelector('#subjectPage .fd-head .conf.der') || {}).textContent)"),
-                        "the open finding's head does not say derived beside its ladder")
+        self.assertTrue(self.page.evaluate("/Worked out/.test((document.querySelector('#subjectPage .fd-head .conf.der') || {}).textContent)"),
+                        "the open finding's head does not say Worked out beside its ladder")
         self.close_finding()
         self.go("~tools")
         self.until("document.querySelectorAll('#tlRuns:not([hidden]) .run .ladder').length >= 1", "the Tools page lists no finished run")
@@ -1434,7 +1459,7 @@ class PageSmokeTest(unittest.TestCase):
         first = trail.replace("IDX", "0")
         self.until(f"{first}.length === 6", "the demo's answer has no trail of its six calls")
         steps = self.page.evaluate(f"""[...{first}].map((li) => {{ const b = li.querySelector('button.trail-row'), l = li.querySelector('.ladder');
-          return [li.querySelector('.mono').textContent.split(' · ')[0], !!b, l ? ['obs', 'der', 'inf'].find((k) => l.classList.contains(k)) : null]; }})""")
+          return [li.dataset.tool, !!b, l ? ['obs', 'der', 'inf'].find((k) => l.classList.contains(k)) : null]; }})""")
         self.assertEqual(steps, [["list_strings", True, "obs"], ["inspect_android_package", True, "obs"], ["search_strings", True, "obs"],
                                  ["trace_android_references", True, "inf"], ["procedure_pseudo_code", True, "der"], ["get_call_graph", True, "der"]])
         self.page.evaluate(f"[...{first}][4].querySelector('button').click()")
@@ -1453,10 +1478,12 @@ class PageSmokeTest(unittest.TestCase):
         last = trail.replace("IDX", str(count))
         self.until(f"{last}.length === 2", "the answer's trail does not list its two calls")
         self.page.pump(0.5)
-        steps = self.page.evaluate(f"""[...{last}].map((li) => [li.querySelector('.mono').textContent.split(' · ')[0], !!li.querySelector('button.trail-row'),
+        steps = self.page.evaluate(f"""[...{last}].map((li) => [li.dataset.tool, !!li.querySelector('button.trail-row'),
           !!li.querySelector('.ladder'), !!li.querySelector('.trail-none'), li.title || (li.querySelector('button') || {{}}).title || ''])""")
         self.assertEqual([s[:4] for s in steps], [["list_strings", False, False, True], ["inspect_android_package", True, True, False]])
-        self.assertIn("no finding matched", steps[0][4])
+        # its hover says so (a sentence now, REA's call under it)
+        self.assertIn("no finding matched", steps[0][4].lower())
+        self.assertIn("REA’s call: list_strings ", steps[0][4])
         recorded = self.page.evaluate(f"RE.api('/api/evidence?slug={app}&tool=list_strings').then((r) => r.items.some((e) => "
                                       "e.arguments && e.arguments.note && e.arguments.note.length === 5000))")
         self.assertTrue(recorded, "the call's finding was not recorded")
@@ -1469,13 +1496,15 @@ class PageSmokeTest(unittest.TestCase):
         def row(tool):
             return self.page.evaluate(f"document.querySelector('#pn-findings .frow[data-tool={tool}]').dataset.key")
         box = """[...document.querySelectorAll('#subjectPage .fd .links .row')].map((r) => [r.classList.contains('sub') ? 'sub' : 'q',
-          (r.querySelector('.st') || {}).textContent || '', r.classList.contains('sub') ? (r.querySelector('.ev') || {}).title || '' : (r.querySelector('.link-q') || {}).textContent || '',
+          (r.querySelector('.st') || {}).dataset ? (r.querySelector('.st') || { dataset: {} }).dataset.status || '' : '',
+          r.classList.contains('sub') ? ((r.querySelector('.ev') || {}).title || '').split('\\n').find((l) => l.startsWith('REA’s evidence id: ')) || '' : (r.querySelector('.link-q') || {}).textContent || '',
           r.classList.contains('sub') ? (r.querySelector('.other') || {}).textContent || '' : (r.querySelector('.tag') || {}).textContent || ''])"""
         self.open_finding(row("search_strings"), "Search Strings")
         self.until("!document.querySelector('#subjectPage .fd .links').hidden && document.querySelectorAll('#subjectPage .fd .links .row').length >= 2",
                    "the open finding does not say what it bears on")
-        self.assertEqual(self.page.evaluate(box), [["q", "investigating", "Can the release flavour reach the staging URL?", "supports"],
-                                                   ["sub", "", "ev_77d0e6a4", "Procedure Pseudo Code"]])
+        self.assertEqual(self.page.evaluate(box), [["q", "investigating", "Can the release flavour reach the staging URL?", "for it"],
+                                                   ["sub", "", "REA’s evidence id: ev_77d0e6a4", "Procedure Pseudo Code"]])
+        self.assertEqual(self.page.evaluate("document.querySelector('#subjectPage .fd .links .st').textContent"), "Being looked into")
         # the question opens in Still open, its row open and focused
         self.page.evaluate("document.querySelector('#subjectPage .fd .links .link-q').click()")
         self.until("document.querySelector('#subjectPage .fd').hidden && (() => { const q = document.querySelector('#pn-unknowns .uq-item[data-key=unk_1] .uq-q');"
@@ -1760,6 +1789,431 @@ class PageSmokeTest(unittest.TestCase):
         self.assertEqual(off, [])
         self.assertTrue(titles and set(titles) == {"24px"}, titles)
 
+    # ---- plain words (the owner, 18 Dec 2026: "it shows weird technical things here and there, train me too") ----
+
+    LISTED = "[...document.querySelectorAll('#tlList .tl-tool')].filter((el) => !el.hidden).map((el) => el.dataset.name)"
+
+    def test_44_the_tools_page_fits_the_subject_it_runs_on(self):
+        """With a subject in Runs on, the list holds the tools REA's metadata says fit its kind (and an app bundle's
+        platform): its fit keys meet the subject's. Show all lists every tool; the groups and their counts follow; the
+        subject's own groups lead; a search offers what the fit leaves out, in all tools; a link to a tool that does not fit
+        opens its form, saying so, and leaves the list fitted."""
+        demo = self.httpd.demo
+        fitted = """((slug) => { const s = RE.state.subjects.find((x) => x.slug === slug);
+          return RE.catalog().then((cat) => cat.categories.flatMap((c) => c.tools)
+            .filter((t) => Array.isArray(t.fits) && (t.fits.includes('any') || t.fits.some((k) => s.fit.includes(k)))).map((t) => t.name).sort()); })"""
+        self.size(1536, 830)
+        try:
+            self.show_all(False)
+            total = self.page.evaluate("RE.state.catalog.count")
+            for slug, name, own_group in ((demo["website"], "this website", "Web, JS & Electron"), (demo["app"], "this APK", "Android & ADB"),
+                                          (demo["tool"], "this program", None)):
+                self.tools_on(slug)
+                want = self.page.evaluate(f"({fitted})({json.dumps(slug)})")
+                self.until(f"JSON.stringify({self.LISTED}.sort()) === {json.dumps(json.dumps(want, separators=(',', ':')))}",
+                           f"the list for {name} is not the tools that fit it")
+                self.assertLess(len(want), total)
+                bar = self.page.evaluate("[document.getElementById('tlFitText').textContent, document.getElementById('tlAll').textContent,"
+                                         " document.getElementById('tlAll').getAttribute('aria-pressed'), document.getElementById('tlCount').textContent,"
+                                         " document.getElementById('tlSearch').placeholder]")
+                self.assertTrue(bar[0].startswith(f"The {len(want)} tools that fit {name}, "), bar)
+                self.assertEqual(bar[1:], [f"Show all {total} tools", "false", f"{len(want)} tools", f"Search the {len(want)} tools that fit"])
+                cats = self.page.evaluate("[...document.querySelectorAll('#toolsPage .tl-cat')].map((b) => [b.dataset.view, Number(b.querySelector('.tl-cat-n').textContent.replace(/\\D/g, ''))])")
+                groups = [c for c in cats if c[0] not in ("fav", "recent", "all")]
+                self.assertTrue(groups and all(n > 0 for _, n in groups), f"{name}: a group with none of its tools is listed: {groups}")
+                self.assertEqual(sum(n for _, n in groups), len(want))
+                if own_group:
+                    self.assertEqual(groups[0][0], own_group, f"{name}: its own tools' group does not lead")
+                    first = self.page.evaluate("[...document.querySelectorAll('#tlList .tl-group')].find((g) => !g.hidden).querySelector('.tl-group-title').textContent")
+                    self.assertEqual(first, own_group)
+            # Show all: every tool, its switch pressed; again: the fitted list
+            self.page.evaluate("document.getElementById('tlAll').click()")
+            self.until(f"{self.LISTED}.length === {total} && document.getElementById('tlAll').getAttribute('aria-pressed') === 'true'", "Show all did not list every tool")
+            self.assertTrue(self.page.evaluate("document.getElementById('tlFitText').textContent").startswith(f"All {total} of REA’s tools"))
+            self.page.evaluate("document.getElementById('tlAll').click()")
+            self.until(f"{self.LISTED}.length < {total}", "Show all did not turn off")
+            # a search inside the fitted list offers what the fit leaves out, in all tools
+            self.page.evaluate("{ const s = document.getElementById('tlSearch'); s.value = 'web page'; s.dispatchEvent(new Event('input', {bubbles: true})); }")
+            self.until("!document.querySelector('#toolsPage .tl-more-fit').hidden", "a search in the fitted list does not offer the rest")
+            more = self.page.evaluate("document.querySelector('#toolsPage .tl-more-fit button').textContent")
+            self.assertRegex(more, r"^\d+ more match in all tools$")
+            self.page.evaluate("document.querySelector('#toolsPage .tl-more-fit button').click()")
+            self.until(f"document.getElementById('tlAll').getAttribute('aria-pressed') === 'true' && {self.LISTED}.includes('inspect_web_page')",
+                       "the offer did not show the rest in all tools")
+            self.clear_search()
+            self.show_all(False)
+            # a link to a tool that does not fit the program: its form opens and says so; the list stays fitted
+            self.go("~tools/inspect_web_page")
+            self.until("!document.getElementById('tool-inspect_web_page-body').hidden && !document.querySelector('#tool-inspect_web_page-body .tl-note.unfit').hidden",
+                       "a tool that does not fit opened without saying so")
+            self.assertIn("doesn’t fit this program", self.page.evaluate("document.querySelector('#tool-inspect_web_page-body .tl-note.unfit').textContent"))
+            self.assertEqual(self.page.evaluate("document.getElementById('tlAll').getAttribute('aria-pressed')"), "false")
+            self.assertNotIn("inspect_web_page", self.page.evaluate(self.LISTED))
+            self.assert_view_is_sound("Tools fitted to a subject")
+        finally:
+            self.size(self.browser.width, self.browser.height)
+
+    def test_45_each_tool_says_in_a_line_what_it_tells_you(self):
+        """Every tool's row says its plain line (REA's own description when the studio has none, marked so); its form says
+        it too, with REA's own words for it under Details."""
+        self.show_all(True)
+        said = self.page.evaluate("""RE.catalog().then((cat) => { const wrong = [];
+          for (const t of cat.categories.flatMap((c) => c.tools)) {
+            const row = document.getElementById('tool-' + t.name);
+            const line = row && row.querySelector('.tl-desc').textContent;
+            if (!t.plain) wrong.push(t.name + ': no plain line');
+            else if (line !== t.plain) wrong.push(t.name + ': its row says ' + line);
+            if (row && row.querySelector('.tl-toggle').getAttribute('title') !== 'REA’s name: ' + t.name) wrong.push(t.name + ': its raw name is not on hover');
+          } return wrong; })""")
+        self.assertEqual(said, [])
+        self.go("~tools/search_strings")
+        body = "document.getElementById('tool-search_strings-body')"
+        self.until(f"{body} && !{body}.hidden && {body}.querySelector('.tl-said')", "the tool's form did not open")
+        head = self.page.evaluate(f"""RE.catalog().then((cat) => {{ const t = cat.categories.flatMap((c) => c.tools).find((x) => x.name === 'search_strings');
+          const d = {body}.querySelector('details.tl-raw'); const was = d.open; d.open = true;
+          const out = [{body}.querySelector('.tl-said').textContent === t.plain, was, d.textContent.includes(t.description), d.textContent.includes('search_strings')];
+          d.open = false; return out; }})""")
+        self.assertEqual(head, [True, False, True, True], "the form's plain line, and REA's own words under its closed Details")
+
+    def test_46_a_tools_form_speaks_plain_with_the_raw_names_on_hover(self):
+        """Each field: a plain label (written from REA's description, or the plain reading of its name), its raw name on
+        hover and under the form's Details; every check of the schema stays (a required field left empty is refused)."""
+        self.go("~tools/search_strings")
+        body = "document.getElementById('tool-search_strings-body')"
+        self.until(f"{body} && {body}.querySelector('.f-field')", "the form did not open")
+        fields = self.page.evaluate(f"[...{body}.querySelectorAll('.f-field')].map((f) => [f.dataset.key, f.querySelector('.f-label .f-name').textContent,"
+                                    " f.querySelector('.f-label').getAttribute('title')])")
+        named = {key: (label, hover) for key, label, hover in fields}
+        self.assertEqual(named["pattern"], ("Text to search for", "REA’s name: pattern"))
+        self.assertEqual(named["case_sensitive"], ("Match upper and lower case exactly", "REA’s name: case_sensitive"))
+        self.assertTrue(all(hover == f"REA’s name: {key}" and "_" not in label for key, (label, hover) in named.items()), named)
+        details = self.page.evaluate(f"(() => {{ const d = {body}.querySelector('details.f-raw'); return [d.open, [...d.querySelectorAll('dd code')].map((c) => c.textContent)]; }})()")
+        self.assertEqual(details, [False, list(named)])
+        # a field REA describes: its plain help, REA's own description under Details (open_binary's path)
+        self.go("~tools/open_binary")
+        ob = "document.getElementById('tool-open_binary-body')"
+        self.until(f"{ob} && {ob}.querySelector('.f-field[data-key=path]')", "open_binary's form did not open")
+        path = self.page.evaluate(f"RE.catalog().then((cat) => {{ const t = cat.categories.flatMap((c) => c.tools).find((x) => x.name === 'open_binary');"
+                                  f" const f = {ob}.querySelector('.f-field[data-key=path]'); return [f.querySelector('.f-name').textContent, t.fields.path.label,"
+                                  f" (f.querySelector('.f-hint') || {{}}).textContent || '', t.fields.path.help]; }})")
+        self.assertEqual(path[0], path[1])
+        self.assertEqual(path[2], path[3])
+        # the checks stay: the required pattern left empty is refused, by its plain label
+        self.go("~tools/search_strings")
+        self.until(f"{body} && !{body}.hidden", "the form did not come back")
+        self.page.evaluate(f"{{ const i = {body}.querySelector('.f-field[data-key=pattern] input'); i.value = ''; i.dispatchEvent(new Event('input', {{bubbles: true}})); }}")
+        self.page.evaluate("document.querySelector('#toolsPage button[aria-label=\"Run Search Strings\"]').click()")
+        self.until(f"{body}.querySelector('.f-field[data-key=pattern] input').getAttribute('aria-invalid') === 'true'", "an empty required field was not refused")
+        self.assertEqual(self.page.evaluate(f"{body}.querySelector('.f-field[data-key=pattern] .f-error').textContent"), "Required.")
+
+    def test_47_a_finding_speaks_plain_with_reas_terms_under_details(self):
+        """A finding open: who read it, what it rests on, how sure, and when, in plain words; under its head what it was
+        asked (by the fields' plain labels) and what the tool tells; REA's own terms (provider, authority, confidence,
+        evidence id, predicate, the call) under a Details fold, closed until asked for."""
+        self.go(self.httpd.demo["app"])
+        self.until("document.querySelectorAll('#pn-findings .frow').length >= 5", "the subject's findings")
+        self.open_finding(self.page.evaluate("document.querySelector('#pn-findings .frow[data-tool=procedure_pseudo_code]').dataset.key"))
+        tiles = self.page.evaluate("[...document.querySelectorAll('#subjectPage .fd .prov-tile')].map((t) => [t.querySelector('small').textContent, t.querySelector('b').textContent.trim()])")
+        self.assertEqual(tiles[:3], [["Read by", "JADX (the Android decompiler)"], ["Source", "The shipped file itself"],
+                                     ["How sure", "Worked out: computed from what was seen"]])
+        self.assertEqual(tiles[3][0], "Recorded")
+        head = self.page.evaluate("[document.querySelector('#subjectPage .fd-head .fd-args').textContent, document.querySelector('#subjectPage .fd-head .fd-said').textContent]")
+        self.assertEqual(head[0], "Function: SyncClient.baseUrl")
+        self.assertEqual(head[1], self.page.evaluate("RE.toolInfo('procedure_pseudo_code').plain"))
+        raw = "document.querySelector('#subjectPage .fd details.ev-raw')"
+        self.assertFalse(self.page.evaluate(f"{raw}.open"), "the raw terms show before they are asked for")
+        self.page.evaluate(f"{raw}.open = true")
+        rows = dict(self.page.evaluate(f"[...{raw}.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling.textContent.trim()])"))
+        self.assertEqual({k: rows.get(k) for k in ("Provider", "Authority", "Confidence", "Evidence id", "Predicate", "Tool")},
+                         {"Provider": "jadx", "Authority": "shipped-artifact", "Confidence": "derived", "Evidence id": "ev_77d0e6a4",
+                          "Predicate": "android.procedure_pseudo_code", "Tool": "procedure_pseudo_code"})
+        self.assertEqual(rows["Called with"], 'procedure_pseudo_code {"procedure":"SyncClient.baseUrl"}')
+        hovers = self.page.evaluate("[...document.querySelectorAll('#subjectPage .fd .prov-tile b > span[title]')].map((s) => s.title)")
+        self.assertEqual(hovers[:3], ["REA’s provider: jadx", "REA’s authority: shipped-artifact", "Worked out: computed from what was seen (REA: derived)"])
+        # its limits, said as what they mean; its text from the target, with what that means
+        self.assertTrue(self.page.evaluate("document.querySelector('#subjectPage .fd .ev-lims').textContent.startsWith('What it can’t tell you')"))
+        self.assertTrue(self.page.evaluate("!!document.querySelector('#subjectPage .fd .ev-untrusted button.what')"))
+        self.page.evaluate(f"{raw}.open = false")
+        self.close_finding()
+
+    def test_48_the_confidence_says_how_sure_in_plain_words(self):
+        """REA's three levels in plain words wherever they show (the filter chips, a finding's chip, the rows), REA's own
+        word on hover."""
+        self.go(self.httpd.demo["app"])
+        self.until("document.querySelectorAll('#pn-findings .frow').length >= 5", "the subject's findings")
+        self.close_finding()
+        chips = self.page.evaluate("['observed', 'derived', 'inferred'].map((k) => { const c = document.querySelector(`#pn-findings [data-act=filter-${k}]`);"
+                                   " return [c.querySelector('span:not(.ladder)').textContent, c.title]; })")
+        self.assertEqual([c[0] for c in chips], ["Seen directly", "Worked out", "Likely"])
+        self.assertEqual([c[1].endswith(f"(REA: {w})") for c, w in zip(chips, ("observed", "derived", "inferred"))], [True, True, True])
+        words = self.page.evaluate("[...document.querySelectorAll('#pn-findings .frow .conf')].map((c) => [c.textContent, c.title])")
+        self.assertTrue(words and all(w in ("Seen directly", "Worked out", "Likely") and "(REA: " in t for w, t in words), words)
+
+    def test_49_still_open_speaks_plain(self):
+        """Still open's questions: their state and how much each matters in plain words (REA's on hover), the evidence for
+        and against named as its finding is, and how sure an answer must be."""
+        self.engine_running(self.httpd.demo["app"])
+        self.close_finding()
+        first = "document.querySelector('#pn-unknowns .uq-item[data-key=unk_1]')"
+        said = self.page.evaluate(f"[{first}.querySelector('.st').textContent, {first}.querySelector('.st').title, {first}.querySelector('.sev').textContent,"
+                                  f" {first}.querySelector('.sev').title, [...{first}.querySelectorAll('.ev')].map((b) => [b.textContent, b.title]),"
+                                  f" [...{first}.querySelectorAll('.tag')].map((t) => t.textContent)]")
+        self.assertEqual(said[:4], ["Being looked into", "REA: investigating", "Matters a lot", "How much it matters (REA’s severity: high)"])
+        self.assertEqual([text for text, _ in said[4]], ["Search Strings", "Procedure Pseudo Code"])
+        self.assertTrue(all("REA’s evidence id: ev_" in hover for _, hover in said[4]), said[4])
+        self.assertIn("answer must be: seen directly", said[5])
+        tiles = self.page.evaluate("[...document.querySelectorAll('#pn-unknowns .glance .g small')].map((s) => s.textContent)")
+        self.assertTrue(tiles and set(tiles) <= set(self.page.evaluate("Object.values(RE.words.STATUS)")), tiles)
+
+    def test_50_what_claude_ran_shows_plain_titles_and_the_calls_under_details(self):
+        """The trail names each call by its tool's plain title, REA's call on hover, and lists every call as REA got it
+        under a Details fold."""
+        self.go(self.httpd.demo["app"])
+        trail = "[...document.querySelectorAll('#messages .msg.claude')][0]"
+        self.until(f"{trail} && {trail}.querySelectorAll('.trail-list li').length === 6", "the demo's answer has no trail")
+        rows = self.page.evaluate(f"[...{trail}.querySelectorAll('.trail-list li')].map((li) => [li.dataset.tool, li.querySelector('.step').textContent.split(' · ')[0],"
+                                  f" (li.querySelector('button') || li).getAttribute('title') || ''])")
+        for tool, shown, hover in rows:
+            self.assertEqual(shown, self.page.evaluate(f"RE.words.toolTitle({json.dumps(tool)})"))
+            self.assertIn(f"REA’s call: {tool} ", hover)
+        calls = self.page.evaluate(f"(() => {{ const d = {trail}.querySelector('details.trail-calls'); return [d.open, [...d.querySelectorAll('code')].map((c) => c.textContent)]; }})()")
+        self.assertFalse(calls[0])
+        # (a subject's file keeps its keys sorted, so a call's arguments come back in that order)
+        self.assertEqual(calls[1], ['list_strings {"detail":"summary"}', "inspect_android_package {}", 'search_strings {"mode":"literal","pattern":"staging"}',
+                                    'trace_android_references {"name":"BuildConfig.FLAVOR"}', 'procedure_pseudo_code {"procedure":"SyncClient.baseUrl"}',
+                                    'get_call_graph {"address":"SyncClient.baseUrl"}'])
+
+    def guide_ready(self):
+        self.go("~guide")
+        self.until("!document.getElementById('guidePage').hidden && document.querySelectorAll('#guidePage .lesson').length === 8", "the Guide did not open")
+
+    def test_51_the_guide_teaches_with_lessons_recipes_and_its_words(self):
+        """Guide sits in the menu under Tools and Settings, with its sticker and no count; it opens its eight lessons, each
+        with its picture in the theme shown; its recipes for a website and an APK, each tool one click from the Tools page
+        and the question one click from the subject's Ask box; and its glossary."""
+        foot = self.page.evaluate("[...document.querySelectorAll('.side-foot .nav-item')].map((b) => [b.id, b.textContent.trim(), !!b.querySelector('.tile img.sticker')])")
+        self.assertEqual([f[0] for f in foot], ["openTools", "openSettings", "openGuide"])
+        self.assertEqual(foot[2][1:], ["Guide", True])
+        self.page.evaluate("document.getElementById('openGuide').click()")
+        self.guide_ready()
+        self.assertEqual(self.page.evaluate("[document.getElementById('title').textContent, location.hash, document.getElementById('openGuide').getAttribute('aria-current')]"),
+                         ["Guide", "#~guide", "page"])
+        lessons = self.page.evaluate("[...document.querySelectorAll('#guidePage .lesson h3')].map((h) => h.textContent.replace(/^\\d+/, ''))")
+        import test_guide
+        self.assertEqual(lessons, test_guide.LESSONS)
+        was = self.page.evaluate("window.studioTheme.get()")
+        try:
+            for theme in ("light", "dark"):
+                self.page.evaluate(f"window.studioTheme.set({json.dumps(theme)})")
+                self.page.evaluate("document.querySelectorAll('#guidePage .shot-frame img').forEach((i) => { i.loading = 'eager'; })")
+                shown = f"[...document.querySelectorAll('#guidePage .shot-frame img.when-{theme}')]"
+                self.until(f"{shown}.length === 8 && {shown}.every((i) => i.complete && i.naturalWidth > 0 && i.getClientRects().length > 0)",
+                           f"a lesson's {theme} picture did not show", timeout=30)
+                other = "dark" if theme == "light" else "light"
+                self.assertEqual(self.page.evaluate(f"[...document.querySelectorAll('#guidePage .shot-frame img.when-{other}')].filter((i) => i.getClientRects().length).length"), 0)
+        finally:
+            self.page.evaluate(f"window.studioTheme.set({json.dumps(was)})")
+        # a picture opens larger, and closes back to its button
+        self.page.evaluate("document.querySelector('#guidePage .shot-frame').focus(); document.querySelector('#guidePage .shot-frame').click()")
+        self.until(f"{OPEN_DIALOG} && {OPEN_DIALOG}.querySelector('.shot-big img')", "a picture did not open larger")
+        self.escape()
+        self.until(f"!{OPEN_DIALOG} && document.activeElement === document.querySelector('#guidePage .shot-frame')", "closing the picture lost focus")
+        # the recipes: a website's and an APK's; a tool opens on the Tools page; the question goes to the subject's Ask box
+        cols = self.page.evaluate("[...document.querySelectorAll('#guidePage .recipe-col')].map((c) => [c.dataset.kind, c.querySelectorAll('.recipe').length])")
+        self.assertEqual(cols, [["website", 4], ["archive", 4]])
+        self.page.evaluate("document.querySelector('#guidePage .recipe-col[data-kind=website] .recipe-tools button').click()")
+        self.until("location.hash === '#~tools/analyze_web_bundle' && !document.getElementById('tool-analyze_web_bundle-body').hidden",
+                   "a recipe's tool did not open on the Tools page")
+        self.guide_ready()
+        ask = "[...document.querySelectorAll('#guidePage .recipe-col[data-kind=archive] .recipe-acts button')].find((b) => /^Ask about /.test(b.textContent))"
+        self.until(ask, "an APK recipe offers no subject to ask on")
+        self.page.evaluate(f"{ask}.click()")
+        self.until(f"location.hash === {json.dumps('#' + self.httpd.demo['app'])} && document.getElementById('askText').value === 'Which servers does this app talk to?'",
+                   "the recipe's question did not land in the APK's Ask box")
+        self.page.evaluate("{ const t = document.getElementById('askText'); t.value = ''; t.dispatchEvent(new Event('input', {bubbles: true})); }")
+        # the glossary, and #~guide/words to it
+        self.go("~guide/words")
+        self.until("document.activeElement === document.getElementById('guide-words-title')", "#~guide/words did not go to the words")
+        self.assertGreaterEqual(self.page.evaluate("document.querySelectorAll('#guidePage .gloss').length"), 30)
+        self.assert_view_is_sound("Guide")
+
+    def new_parts(self, look, theme=""):
+        """Calls look(where) on each new part: the Guide (top, recipes, words), the Tools page fitted to a website with its
+        fit bar and a form's Details open, a tool that does not fit, and a finding with REA's terms open."""
+        self.guide_ready()
+        look(f"{theme} Guide")
+        for part in ("recipes", "words"):
+            self.page.evaluate(f"document.getElementById('guide-{part}').scrollIntoView()")
+            look(f"{theme} Guide {part}")
+        self.tools_on(self.httpd.demo["website"])
+        self.show_all(False)
+        self.go("~tools/inspect_web_page")
+        self.until("document.querySelector('#tool-inspect_web_page-body details.f-raw')", "inspect_web_page's form")
+        self.page.evaluate("document.querySelectorAll('#tool-inspect_web_page-body details.raw').forEach((d) => { d.open = true; })")
+        look(f"{theme} Tools fitted to a website, Details open")
+        self.page.evaluate("document.querySelectorAll('#tool-inspect_web_page-body details.raw').forEach((d) => { d.open = false; })")
+        self.tools_on(self.httpd.demo["app"])
+        self.go("~tools/search_strings")
+        self.until("!document.querySelector('#tool-search_strings-body .tl-note.unfit').hidden", "the doesn't-fit note")
+        look(f"{theme} a tool that does not fit")
+        self.go(self.httpd.demo["app"])
+        self.until("document.querySelectorAll('#pn-findings .frow').length >= 5", "the subject's findings")
+        self.open_finding(self.page.evaluate("document.querySelector('#pn-findings .frow[data-tool=procedure_pseudo_code]').dataset.key"))
+        self.page.evaluate("document.querySelector('#subjectPage .fd details.ev-raw').open = true")
+        look(f"{theme} a finding with REA's terms open")
+        self.page.evaluate("document.querySelector('#subjectPage .fd details.ev-raw').open = false")
+        self.close_finding()
+
+    def test_52_the_new_parts_read_at_aa_in_both_themes(self):
+        was = self.page.evaluate("window.studioTheme.get()")
+        low, words = [], 0
+
+        def look(where):
+            nonlocal words
+            self.page.pump(0.3)
+            self.page.evaluate(f"({SETTLE})()")
+            seen = self.page.evaluate(f"({AA})()")
+            words += seen["words"]
+            low.extend(f"{where}: {f}" for f in seen["found"])
+        self.size(1536, 830)
+        try:
+            for theme in ("light", "dark"):
+                self.page.evaluate(f"window.studioTheme.set({json.dumps(theme)})")
+                self.new_parts(look, theme)
+        finally:
+            self.page.evaluate(f"window.studioTheme.set({json.dumps(was)})")
+            self.size(self.browser.width, self.browser.height)
+        self.assertEqual(low, [])
+        self.assertGreater(words, 1000, "too few words were read for the check to mean anything")
+
+    def test_53_focus_shows_at_every_stop_of_the_new_parts(self):
+        problems = []
+        self.size(1536, 830)
+        try:
+            self.guide_ready()
+            self.until("!document.querySelector('#toasts .toast')", "an earlier note stayed on", timeout=30)
+            self.page.evaluate("document.getElementById('openGuide').focus()")
+            stops = self.tab_through("Guide", 90, problems)
+            # (stops are told apart by their names: each recipe's Ask, Copy and Details stops, and a tool two recipes name, share theirs)
+            self.assertGreater(len(set(stops)), 30, "too few stops on the Guide")
+            self.tools_on(self.httpd.demo["website"])
+            self.show_all(False)
+            self.go("~tools/inspect_web_page")
+            self.until("document.querySelector('#tool-inspect_web_page-body .tl-said')", "inspect_web_page's form")
+            self.page.evaluate("document.getElementById('tlSearch').focus()")
+            self.tab_through("Tools fitted", 40, problems)
+            self.page.evaluate("document.querySelector('#tool-inspect_web_page-body .tl-form-title').focus()")
+            self.tab_through("a tool's form", 30, problems)
+            self.go(self.httpd.demo["app"])
+            self.until("document.querySelectorAll('#pn-findings .frow').length >= 5", "the subject's findings")
+            self.open_finding(self.page.evaluate("document.querySelector('#pn-findings .frow[data-tool=procedure_pseudo_code]').dataset.key"))
+            self.page.evaluate("document.getElementById('fdTitle').focus()")
+            self.tab_through("a finding", 25, problems)
+            self.close_finding()
+        finally:
+            self.size(self.browser.width, self.browser.height)
+        self.assertEqual(problems, [])
+
+    def test_54_no_holes_in_the_new_parts_at_the_owners_widths(self):
+        holes, grids = [], 0
+
+        def look(where):
+            nonlocal grids
+            self.page.pump(0.4)
+            seen = self.page.evaluate(f"({HOLES})()")
+            grids += seen["grids"]
+            holes.extend(f"{where}: {f}" for f in seen["found"])
+        try:
+            for width, height in ((1356, 830), (1536, 830), (1600, 900)):
+                self.size(width, height)
+                self.new_parts(look, str(width))
+        finally:
+            self.size(self.browser.width, self.browser.height)
+        self.assertEqual(holes, [])
+        self.assertGreaterEqual(grids, 12, "too few grids of cards were looked at for the check to mean anything")
+
+    def test_55_the_type_scale_holds_on_the_new_parts(self):
+        off, titles = [], []
+
+        def look(where):
+            seen = self.page.evaluate(f"({TYPE_SCALE})()")
+            self.assertEqual(seen["body"], "14px", where)
+            titles.extend(seen["titles"])
+            off.extend(f"{where}: {f}" for f in seen["off"])
+        self.size(1536, 830)
+        try:
+            self.new_parts(look)
+        finally:
+            self.size(self.browser.width, self.browser.height)
+        self.assertEqual(off, [])
+        self.assertTrue(titles and set(titles) == {"24px"}, titles)
+
+    MADE = "[...document.querySelectorAll('#tlList .tl-tool')].filter((el) => !el.hidden && !el.closest('#tlAlso')).map((el) => el.dataset.name)"
+    ALSO = "[...document.querySelectorAll('#tlAlso .tl-tool')].filter((el) => !el.hidden)"
+
+    def test_56_the_fitted_list_puts_what_is_made_for_the_subject_first_and_folds_the_rest(self):
+        """As the owner was told: "for a website, its browser tools plus a few general ones". The fitted list opens with the
+        tools made for the subject (for a website, REA's browser-provider tools only; for an APK, its Android providers'),
+        under "Made for this website"; the rest that fit fold under "Also works here (N)", a button that unfolds and folds
+        them from the keyboard too. Show all and a search list without tiers; a link to a folded tool unfolds them."""
+        demo = self.httpd.demo
+        kinds = "RE.catalog().then((cat) => Object.fromEntries(cat.categories.flatMap((c) => c.tools).map((t) => [t.name, t.contract_kind])))"
+        self.size(1536, 830)
+        try:
+            self.show_all(False)
+            self.clear_search()
+            self.page.evaluate("document.querySelector('#toolsPage .tl-cat[data-view=all]').click()")
+            for slug, name, made_kinds in ((demo["website"], "this website", {"browser-provider"}),
+                                           (demo["app"], "this APK", {"android-provider", "apktool-provider", "adb-provider", "jeb-provider", "flutter-provider"})):
+                self.tools_on(slug)
+                self.until("!document.getElementById('tlMadeTitle').hidden", f"{name}: no first tier")
+                self.assertTrue(self.page.evaluate("document.getElementById('tlMadeTitle').textContent").startswith(f"Made for {name}"))
+                of = self.page.evaluate(f"({kinds})")
+                made = self.page.evaluate(self.MADE)
+                self.assertTrue(made and {of[n] for n in made} <= made_kinds, f"{name}: the first tier holds {sorted({of[n] for n in made})}")
+                fitted = self.page.evaluate("RE.state.subjects.find((s) => s.slug === document.getElementById('tlSubject').value).fit")
+                listed = self.page.evaluate(self.LISTED)
+                also = sorted(set(listed) - set(made))
+                # every fitting tool of those kinds is in the first tier
+                self.assertEqual([n for n in also if of[n] in made_kinds], [], f"{name}: a tool made for it was folded")
+                self.assertTrue(fitted and also, (fitted, also))
+                toggle = "document.getElementById('tlAlsoBtn')"
+                self.assertEqual(self.page.evaluate(f"[{toggle}.textContent.trim(), {toggle}.getAttribute('aria-expanded'), {toggle}.getAttribute('aria-controls')]"),
+                                 [f"Also works here ({len(also)})", "false", "tlAlso"])
+                self.assertEqual(self.page.evaluate(f"{self.ALSO}.filter((el) => el.getClientRects().length > 0).length"), 0, "the folded tools show")
+            # the website's first tier is exactly its browser tools
+            self.tools_on(demo["website"])
+            self.until(f"{self.MADE}.length > 0", "the website's first tier")
+            browser = self.page.evaluate(f"({kinds}).then((of) => Object.keys(of).filter((n) => of[n] === 'browser-provider').sort())")
+            self.assertEqual(sorted(self.page.evaluate(self.MADE)), browser)
+            # the keyboard unfolds and folds them: Enter, then Space, focus staying on the button
+            toggle = "document.getElementById('tlAlsoBtn')"
+            self.page.evaluate(f"{toggle}.focus()")
+            self.page.key("Enter", "Enter", 13, text="\r")
+            self.until(f"{toggle}.getAttribute('aria-expanded') === 'true' && {self.ALSO}.length > 0 && {self.ALSO}.every((el) => el.getClientRects().length > 0)",
+                       "Enter did not unfold the rest")
+            self.assertTrue(self.page.evaluate(f"document.activeElement === {toggle}"))
+            self.page.key(" ", "Space", 32, text=" ")
+            self.until(f"{toggle}.getAttribute('aria-expanded') === 'false' && {self.ALSO}.every((el) => el.getClientRects().length === 0)",
+                       "Space did not fold them")
+            self.assertTrue(self.page.evaluate(f"document.activeElement === {toggle}"))
+            # Show all, and a search: no tiers
+            self.page.evaluate("document.getElementById('tlAll').click()")
+            self.until(f"document.getElementById('tlMadeTitle').hidden && {toggle}.closest('.tl-tier').hidden", "Show all kept the tiers")
+            self.page.evaluate("document.getElementById('tlAll').click()")
+            self.until("!document.getElementById('tlMadeTitle').hidden", "the tiers did not come back")
+            self.page.evaluate("{ const s = document.getElementById('tlSearch'); s.value = 'bundle'; s.dispatchEvent(new Event('input', {bubbles: true})); }")
+            self.until(f"document.getElementById('tlMadeTitle').hidden && {toggle}.closest('.tl-tier').hidden", "a search kept the tiers")
+            self.clear_search()
+            # a link to a folded tool unfolds them, its row in view and focused
+            self.go("~tools/export_web_scripts")
+            self.until(f"{toggle}.getAttribute('aria-expanded') === 'true' && document.activeElement === document.querySelector('#tool-export_web_scripts .tl-toggle')",
+                       "a link to a folded tool did not unfold them")
+            self.page.evaluate(f"{toggle}.click()")
+            self.assert_view_is_sound("Tools in tiers")
+        finally:
+            self.size(self.browser.width, self.browser.height)
+
     # ---- the first start (last: it removes every subject) ----
 
     def test_90_the_first_start_shows_the_kinds_a_paste_box_the_bench_and_what_leaves_the_pc(self):
@@ -1816,6 +2270,16 @@ class PageSmokeTest(unittest.TestCase):
             self.page.evaluate(f"window.studioTheme.set({json.dumps(was)})")
             self.size(self.browser.width, self.browser.height)
         self.assertEqual(found, [])
+
+    def test_91_with_no_subject_every_tool_shows(self):
+        """With no subject to fit them to, the Tools page lists every tool, and says why; its switch has nothing to do."""
+        self.until("!document.getElementById('emptyPage').hidden", "the first start (no subject) is not showing")
+        self.go("~tools")
+        self.until("!document.getElementById('toolsPage').hidden && document.getElementById('tlAll')", "the Tools page did not open")
+        total = self.page.evaluate("RE.state.catalog.count")
+        self.until(f"{self.LISTED}.length === {total}", "with no subject, not every tool is listed")
+        self.assertEqual(self.page.evaluate("[document.getElementById('tlAll').hidden, document.getElementById('tlFitText').textContent]"),
+                         [True, f"No subject yet, so every tool shows: {total}."])
 
     def test_99_no_errors_along_the_way(self):
         self.assert_no_page_errors("while using the page")

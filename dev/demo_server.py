@@ -33,8 +33,9 @@ for _path in (ROOT, TESTS):
 TOKEN = secrets.token_urlsafe(24)   # this run's sign-in link; a new one each time
 
 ANSWER = (
-    "**Partly.** The string `https://staging.example.com/v2` is in the release build (observed). "
-    "`SyncClient.baseUrl()` returns it when `BuildConfig.FLAVOR` is `\"qa\"` (derived).\n\n"
+    "**Partly.** The string `https://staging.example.com/v2` is in the release build (seen directly). "
+    "`SyncClient.baseUrl()` returns it when the build's flavour, `BuildConfig.FLAVOR`, is `\"qa\"` (worked out from the "
+    "decompiled code).\n\n"
     "Nothing shows the release flavour taking that branch, but nothing rules it out either: I left it as an open question.")
 
 
