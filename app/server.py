@@ -481,7 +481,9 @@ class Studio:
                 "setup": {"rea_ready": ready("rea"), "claude_ready": ready("claude"), "node_ready": ready("node"),
                           "notice_seen": bool(getattr(config, "NOTICE_SEEN", False))},
                 "permissions": {"claude_destructive": bool(getattr(config, "CLAUDE_DESTRUCTIVE", False))},
-                "attach": {"limits": ATTACH_LIMITS}}
+                "attach": {"limits": ATTACH_LIMITS},
+                # the one list of a file's kind by its extension, which New subject guesses from (subjects.ext_kinds)
+                "kinds": {"by_extension": subjects.ext_kinds()}}
 
     # ---- Claude's calls through /mcp ----
 

@@ -36,6 +36,19 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(set(state["setup"]), {"rea_ready", "claude_ready", "node_ready", "notice_seen"})
         self.assertFalse(state["permissions"]["claude_destructive"])
 
+    def test_state_carries_the_one_list_of_kinds(self):
+        """The page's New subject dialog guesses a kind from the server's own list (subjects.ext_kinds), and a
+        subject sent with no kind is guessed from the same list: a SQLite file is an artifact either way."""
+        from app import subjects
+        state = self.client.state()
+        self.assertEqual(state["kinds"]["by_extension"], subjects.ext_kinds())
+        self.assertEqual(state["kinds"]["by_extension"]["sqlite"], "artifact")
+        db = Path(self.tmp.name) / "store.sqlite"
+        db.write_bytes(b"SQLite format 3\x00")
+        status, reply = self.client.post("/api/subjects/new", {"name": "Store", "path": str(db)})
+        self.assertEqual(status, 200, reply)
+        self.assertEqual(self.client.brief(reply["slug"])["kind"], "artifact")
+
     def test_state_is_the_heartbeat(self):
         before = self.httpd.studio.last_seen
         self.client.state()

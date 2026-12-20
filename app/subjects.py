@@ -40,17 +40,28 @@ ENTRY_POINT_RE = re.compile(r"^0x[0-9A-Fa-f]{1,16}$")
 # Targets at least this big are hashed on a background thread, so creating the subject is quick.
 HASH_INLINE_MAX = 16 * 1024 * 1024
 
+# A file's kind by its extension: the one list. The page's New subject dialog reads it from /api/state (`kinds`), so a
+# path is guessed the same way wherever it is given (the two had disagreed: the owner, 18 Dec 2026). An analysis
+# database is a saved project (REA, Ghidra, Hopper, IDA, Binary Ninja, Rizin); a SQLite file is data that REA's
+# SQLite tool reads, an artifact.
 _EXT_KINDS = {
-    "archive": (".apk", ".apks", ".xapk", ".aab", ".ipa", ".zip", ".jar", ".war", ".aar", ".asar",
-                ".msix", ".msixbundle", ".appx", ".appxbundle", ".nupkg", ".crx", ".xpi", ".whl",
+    "archive": (".apk", ".apks", ".xapk", ".aab", ".ipa", ".zip", ".jar", ".war", ".ear", ".aar", ".asar",
+                ".msix", ".msixbundle", ".appx", ".appxbundle", ".nupkg", ".crx", ".xpi", ".vsix", ".whl",
                 ".tar", ".tgz", ".gz", ".xz", ".bz2", ".7z", ".rar", ".cab", ".dmg", ".pkg", ".deb",
                 ".rpm", ".app", ".hap"),
     "executable": (".exe", ".dll", ".sys", ".so", ".dylib", ".elf", ".o", ".ko", ".efi", ".ocx", ".cpl",
-                   ".scr", ".drv", ".com", ".dex", ".class", ".wasm", ".pyc", ".dol", ".axf", ".out"),
-    "database": (".db", ".sqlite", ".sqlite3", ".db3", ".sqlitedb"),
+                   ".scr", ".drv", ".mui", ".node", ".com", ".dex", ".class", ".wasm", ".pyc", ".dol", ".axf", ".out"),
+    "database": (".gpr", ".rep", ".hop", ".i64", ".idb", ".bndb", ".rzdb", ".rea"),
     "artifact": (".pcap", ".pcapng", ".cap", ".sr", ".bin", ".img", ".rom", ".hex", ".fw", ".ips", ".crash",
-                 ".dmp", ".mdmp", ".plist", ".nib", ".car", ".dtb", ".dts", ".js", ".mjs", ".map"),
+                 ".dmp", ".mdmp", ".plist", ".nib", ".car", ".dtb", ".dts", ".js", ".mjs", ".map",
+                 ".onnx", ".tflite", ".pt", ".gguf", ".db", ".sqlite", ".sqlite3", ".db3", ".sqlitedb"),
 }
+_BY_EXT = {ext[1:]: kind for kind, extensions in _EXT_KINDS.items() for ext in extensions}
+
+
+def ext_kinds():
+    """{extension, without its dot: kind}: the one list, as the page's New subject dialog reads it."""
+    return dict(_BY_EXT)
 
 
 class SubjectError(RuntimeError):
@@ -249,10 +260,8 @@ def guess_kind(path_or_url):
     if re.match(r"^https?://", text, re.IGNORECASE):
         return "website"
     name = re.split(r"[\\/]", text.rstrip("\\/"))[-1].lower()
-    for kind, extensions in _EXT_KINDS.items():
-        if any(name.endswith(ext) for ext in extensions):
-            return kind
-    return "executable"
+    # its last extension, as the page takes it (so "proj.bndb" is never read as ".db")
+    return _BY_EXT.get(name.rsplit(".", 1)[1], "executable") if "." in name else "executable"
 
 
 def website_url(text):

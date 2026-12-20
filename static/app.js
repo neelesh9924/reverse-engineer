@@ -593,7 +593,7 @@
     Object.assign(state, {
       subjects: data.subjects, job: data.job || null, runs: data.runs || {}, checks: data.checks || null,
       catalog: data.catalog || null, setup: data.setup || null, permissions: data.permissions || null, rev: data.rev,
-      attach: data.attach || null,
+      attach: data.attach || null, kinds: data.kinds || null,
     });
     try {
       if (!loaded) { loaded = true; route(false); }
@@ -1266,11 +1266,8 @@
     artifact: "A capture, firmware image, dump, model or other file",
     website: "A live site, observed in a browser the studio controls",
   };
-  const EXT_KIND = {};
-  for (const e of "apk ipa aab xapk apks zip asar msix msixbundle appx appxbundle jar war ear nupkg crx xpi vsix".split(" ")) EXT_KIND[e] = "archive";
-  for (const e of "exe dll sys so dylib elf o ko efi scr ocx cpl drv mui node axf out".split(" ")) EXT_KIND[e] = "executable";
-  for (const e of "gpr rep hop i64 idb bndb rzdb rea".split(" ")) EXT_KIND[e] = "database";
-  for (const e of "pcap pcapng sr bin img fw hex dmp mdmp onnx tflite pt gguf sqlite db dol com".split(" ")) EXT_KIND[e] = "artifact";
+  // A file's kind by its extension: the server's one list (subjects.ext_kinds, sent in /api/state), never a copy.
+  const kindByExtension = (ext) => ((state.kinds && state.kinds.by_extension) || {})[ext.toLowerCase()];
   const FORMATS = [["", "Detect from the file’s header (usual)"], ["raw-binary", "Raw binary: headerless bytes"],
     ["dos-com", "DOS COM program"], ["gamecube-dol", "GameCube or Wii DOL"]];
   const ARCHES = ["x86", "x86_64", "arm", "arm64", "6502", "m68k"];
@@ -1383,8 +1380,8 @@
         RE.announce("That’s a web address, so the kind is now Website.");
         return;
       }
-      const ext = (cleanPath(path.value).match(/\.([a-z0-9]+)$/i) || [])[1];
-      const guess = ext && EXT_KIND[ext.toLowerCase()];
+      const ext = (cleanPath(path.value).replace(/[\\/]+$/, "").match(/\.([a-z0-9]+)$/i) || [])[1];
+      const guess = ext && kindByExtension(ext);
       if (guess && !kindTouched && kind.value !== guess) { kind.value = guess; kind.dataset.guessed = "1"; sync(); }
       fillName();
     };

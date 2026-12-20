@@ -41,8 +41,10 @@ subjects (no real engine, Claude or target), captured by `py -3 dev/shots.py` at
 - **Subjects.** Point the studio at something on your PC (a program or library, an app bundle
   or APK, a JavaScript or Electron app, a capture, firmware, a database) and it becomes a
   *subject* in the sidebar, with its own conversation, findings and work folder. The New
-  subject dialog guesses the kind from the file's extension and the name from the file name;
-  you can paste a path with or without quotes. Raw binaries take a format, a CPU
+  subject dialog guesses the kind from the file's extension (the server's one list, so a path
+  is guessed the same way however it is given: a SQLite file is an artifact, a saved REA,
+  Ghidra, IDA, Binary Ninja, Hopper or Rizin project an analysis database) and the name from
+  the file name; you can paste a path with or without quotes. Raw binaries take a format, a CPU
   architecture and an entry (load) address; a GameCube DOL can take its entry address. The
   target is used where it lives and is never copied or changed.
 - **Website subjects.** A subject can also be a URL. The studio opens it in a separate Chrome

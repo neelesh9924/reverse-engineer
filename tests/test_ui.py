@@ -2216,6 +2216,21 @@ class PageSmokeTest(unittest.TestCase):
 
     # ---- the first start (last: it removes every subject) ----
 
+    def test_57_new_subject_guesses_the_kind_from_the_servers_one_list(self):
+        """Typing a path in New subject picks its kind from the server's list (/api/state's kinds), the same list
+        the server guesses from: a SQLite file is Other artifact, a saved IDA or Ghidra project an Analysis
+        database, a GameCube DOL a program (the page had kept a list of its own that disagreed)."""
+        self.go("~new")
+        self.until(OPEN_DIALOG, "#~new opened no dialog")
+        for path, kind in (("C:\\data\\store.sqlite", "artifact"), ("C:\\re\\app.i64", "database"),
+                           ("C:\\old\\GAME.DOL", "executable"), ("C:\\data\\cache.db", "artifact")):
+            self.page.evaluate("{ const p = document.getElementById('ns-path'); p.focus();"
+                               f"p.value = {json.dumps(path)}; p.dispatchEvent(new Event('input', {{bubbles: true}})); }}")
+            self.until(f"(document.querySelector('input[name=ns-kind]:checked') || {{}}).value === {json.dumps(kind)}",
+                       f"{path} was not guessed as {kind}")
+        self.escape()
+        self.until(f"!{OPEN_DIALOG}", "the dialog did not close")
+
     def test_90_the_first_start_shows_the_kinds_a_paste_box_the_bench_and_what_leaves_the_pc(self):
         """With no subject yet: the kinds as tiles, each opening New subject with its kind; a paste box that hands New
         subject a path or an address; the bench as this PC has it (REA, Node, Claude, the backends); and what leaves the

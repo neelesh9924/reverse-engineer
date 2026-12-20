@@ -197,10 +197,32 @@ class SubjectsTest(unittest.TestCase):
         self.assertEqual(guess("C:\\apps\\Bundle.app\\"), "archive")
         self.assertEqual(guess("C:\\bin\\tool.exe"), "executable")
         self.assertEqual(guess("/usr/lib/libx.so"), "executable")
-        self.assertEqual(guess("C:\\data\\store.sqlite"), "database")
+        # A SQLite file is data REA's SQLite tool reads (an artifact); an analysis database is a saved project
+        # (the owner, 18 Dec 2026: the page and the server had disagreed about it).
+        self.assertEqual(guess("C:\\data\\store.sqlite"), "artifact")
+        self.assertEqual(guess("C:\\data\\cache.db"), "artifact")
+        self.assertEqual(guess("C:\\re\\app.i64"), "database")
+        self.assertEqual(guess("C:\\re\\proj.bndb"), "database")
+        self.assertEqual(guess("C:\\re\\proj.rzdb"), "database")
+        self.assertEqual(guess("C:\\old\\GAME.DOL"), "executable")
+        self.assertEqual(guess("C:\\models\\small.gguf"), "artifact")
         self.assertEqual(guess("C:\\caps\\trace.pcapng"), "artifact")
         self.assertEqual(guess("C:\\fw\\image.bin"), "artifact")
         self.assertEqual(guess("C:\\bin\\noextension"), "executable")
+
+    def test_one_list_of_kinds_by_extension(self):
+        """The server's list is the only one: the page's New subject dialog reads it from /api/state, so a path is
+        guessed the same way wherever it is given (they had disagreed about SQLite files and saved projects)."""
+        by_ext = self.subjects.ext_kinds()
+        for ext, kind in {"sqlite": "artifact", "db": "artifact", "i64": "database", "gpr": "database",
+                          "apk": "archive", "exe": "executable", "pcap": "artifact"}.items():
+            self.assertEqual(by_ext.get(ext), kind, ext)
+        self.assertTrue(all(ext == ext.lower() and "." not in ext for ext in by_ext))
+        for ext, kind in by_ext.items():   # the guess and the list agree on every extension
+            self.assertEqual(self.subjects.guess_kind(f"C:\\any\\thing.{ext}"), kind, ext)
+        page = (Path(__file__).resolve().parents[1] / "static" / "app.js").read_text(encoding="utf-8")
+        self.assertNotIn("EXT_KIND[e] =", page, "the page keeps an extension list of its own")
+        self.assertIn("state.kinds", page)
 
     def test_work_dir(self):
         slug = self.subjects.create("Worker", str(self.target))

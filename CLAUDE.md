@@ -156,7 +156,10 @@ has the security model.
   from `/api/attachment/<slug>/<name>` (`parts_of` first).
 - `app/subjects.py`, `app/settings.py`, `app/checks.py`, `app/config.py`, `app/webtarget.py`,
   `app/winjob.py`: subjects on disk, Settings, readiness checks, configuration, a website
-  subject's browser, Windows job objects.
+  subject's browser, Windows job objects. A file's kind by its extension is one list
+  (`subjects._EXT_KINDS`), sent in `/api/state` as `kinds` for New subject: never a second list in the page
+  (they had disagreed about SQLite files and saved projects, 18 Dec 2026). A SQLite file is an artifact; an
+  analysis database is a saved REA, Ghidra, Hopper, IDA, Binary Ninja or Rizin project.
 - `static/`: `index.html`, `app.js` (the shell), `settings.js`, `theme.js`, and `js/` modules that
   share `window.RE` (`core.js`, `markdown.js`, `evidence.js`, `forms.js`, `tools.js`,
   `panels.js`, `palette.js`, `guide.js`); `core.js` holds the plain words REA's terms share (`RE.CONF`, `RE.words`,
